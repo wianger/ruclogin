@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ruclogin"
+version = "1.0.0a0"
+description = "Login to RUC services and manage persistent auth state."
+readme = "README.md"
+requires-python = ">=3.14"
+authors = [{ name = "panjd123", email = "xm.jarden@gmail.com" }]
+maintainers = [{ name = "wianger", email = "2692807124@qq.com" }]
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "httpx>=0.28,<1",
+    "keyring>=25,<26",
+    "platformdirs>=4.3,<5",
+    "playwright>=1.54,<2",
+    "pydantic>=2.11,<3",
+    "pydantic-settings>=2.10,<3",
+    "rich>=14,<15",
+    "tomli-w>=1.2,<2",
+    "typer>=0.16,<1",
+]
+
+[project.urls]
+Homepage = "https://github.com/wianger/rucource"
+Repository = "https://github.com/wianger/rucource.git"
+"Original project" = "https://github.com/panjd123/RUC-CourseSelectionTool"
+
+[project.scripts]
+ruclogin = "ruclogin.cli:entry_point"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ruclogin"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "LICENSE",
+    "README.md",
+    "pyproject.toml",
+    "src/ruclogin",
+]
+exclude = [
+    "**/__pycache__",
+    "**/*.py[cod]",
+]
