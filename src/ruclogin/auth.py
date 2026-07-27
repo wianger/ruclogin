@@ -6,7 +6,6 @@ import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import datetime
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, cast
@@ -24,6 +23,7 @@ from rich.console import Console
 
 from .credentials import get_username_and_password
 from .paths import LoginPaths, normalize_domain, restrict_to_owner
+from .semesters import gen_semester_codes
 from .settings import LoginSettings, load_settings
 
 V_LOGIN_URL = "https://v.ruc.edu.cn/auth/login"
@@ -42,30 +42,6 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 )
-
-
-def gen_semester_codes() -> str:
-    now_year = datetime.now().year
-    codes = [
-        f"{year - 1}-{year}-{semester}"
-        for year in [now_year - 3, now_year - 2, now_year - 1, now_year]
-        for semester in [1, 2, 4]
-    ]
-    return ",".join(codes)
-
-
-def semester2code(text: str = "2023-2024学年春季学期") -> str:
-    """Convert a semester label such as 2023-2024学年春季学期 to 2023-2024-1."""
-    year = text[:9]
-    semester = "春夏秋冬".index(text[11]) + 1
-    return f"{year}-{semester}"
-
-
-def code2semester(code: str = "2023-2024-1") -> str:
-    """Convert a semester code such as 2023-2024-1 to its display label."""
-    year = code[:9]
-    semester = int(code[10])
-    return f"{year}学年{'春夏秋冬'[semester - 1]}季学期"
 
 
 def _login_url(domain: str) -> str:
@@ -204,59 +180,110 @@ async def _launch_persistent_context(
         )
 
 
+@dataclass(slots=True, frozen=True)
+class CookieCheck:
+    """Outcome of a session check.
+
+    ``reachable`` is what separates "the session is dead" from "the check did
+    not get an answer". A timeout looks exactly like an expired session to a
+    caller that only sees ``message is None``, and acting on that -- forcing a
+    sign-in -- is the wrong move for a network blip.
+    """
+
+    message: str | None
+    reachable: bool
+
+    @property
+    def valid(self) -> bool:
+        return self.message is not None
+
+
+async def check_cookies_detailed(
+    cookies: dict[str, str],
+    domain: str = "v",
+    *,
+    timeout: float = 15.0,
+) -> CookieCheck:
+    domain = normalize_domain(domain)
+    try:
+        return CookieCheck(
+            message=await _check_cookies(cookies, domain, timeout=timeout),
+            reachable=True,
+        )
+    except httpx.HTTPStatusError as exc:
+        # 401/403 is the server saying the session is no good; anything else
+        # (502, 504, a maintenance page) says nothing about the session.
+        unauthorized = exc.response.status_code in {401, 403}
+        return CookieCheck(message=None, reachable=unauthorized)
+    except httpx.HTTPError:
+        # Timeouts, connection resets, DNS failures: no verdict was reached.
+        return CookieCheck(message=None, reachable=False)
+    except Exception:
+        # A 200 the parser cannot make sense of -- the academic system answers
+        # a dead session with a body that has no data rows.
+        return CookieCheck(message=None, reachable=True)
+
+
 async def check_cookies_async(
     cookies: dict[str, str],
     domain: str = "v",
     *,
     timeout: float = 15.0,
 ) -> str | None:
-    domain = normalize_domain(domain)
-    try:
-        async with httpx.AsyncClient(
-            timeout=timeout,
-            headers={"User-Agent": USER_AGENT},
-        ) as client:
-            if domain == "v":
-                response = await client.get(V_CHECK_URL, cookies=cookies)
-                response.raise_for_status()
-                role = response.json()["data"][-1]
-                return f"Signed in as {role['departmentname']} {role['username']}"
-            if "SESSION" not in cookies or "token" not in cookies:
-                return None
-            response = await client.post(
-                JW_CHECK_URL,
-                params={
-                    "resourceCode": "XSMH0527",
-                    "apiCode": (
-                        "jw.xsd.xsdInfo.controller.CjglKccjckController."
-                        "professionalRankingQuery"
-                    ),
-                },
-                cookies={"SESSION": cookies["SESSION"]},
-                headers={
-                    "Accept": "application/json, text/plain, */*",
-                    "TOKEN": cookies["token"],
-                    "User-Agent": USER_AGENT,
-                },
-                json={"jczy013id": gen_semester_codes()},
-            )
-            response.raise_for_status()
-            row = response.json()["data"][0]
-            template = (
-                "Signed in as {} {} -- {} credits over {} courses, "
-                "GPA {}, ranked {} in the major"
-            )
-            return template.format(
-                row["ndzy_name"],
-                row["xs_name"],
-                row["sdxf"],
-                row["countnum"],
-                row["pjxfjd"],
-                row["pm"],
-            )
-    except Exception:
+    return (await check_cookies_detailed(cookies, domain, timeout=timeout)).message
+
+
+async def _check_cookies(
+    cookies: dict[str, str],
+    domain: str,
+    *,
+    timeout: float,
+) -> str | None:
+    """Ask the server who this session belongs to. Raises; the caller sorts it out."""
+    if domain != "v" and ("SESSION" not in cookies or "token" not in cookies):
         return None
-    return None
+    # Cookies go on the client, not the request: httpx deprecated the per-request
+    # form because its persistence rules were ambiguous.
+    async with httpx.AsyncClient(
+        timeout=timeout,
+        headers={"User-Agent": USER_AGENT},
+        cookies=cookies if domain == "v" else {"SESSION": cookies["SESSION"]},
+    ) as client:
+        if domain == "v":
+            response = await client.get(V_CHECK_URL)
+            response.raise_for_status()
+            role = response.json()["data"][-1]
+            return f"Signed in as {role['departmentname']} {role['username']}"
+        response = await client.post(
+            JW_CHECK_URL,
+            params={
+                "resourceCode": "XSMH0527",
+                "apiCode": (
+                    "jw.xsd.xsdInfo.controller.CjglKccjckController."
+                    "professionalRankingQuery"
+                ),
+            },
+            headers={
+                "Accept": "application/json, text/plain, */*",
+                "TOKEN": cookies["token"],
+                "User-Agent": USER_AGENT,
+            },
+            json={"jczy013id": gen_semester_codes()},
+        )
+        response.raise_for_status()
+        row = response.json()["data"][0]
+        template = (
+            "Signed in as {} {} -- {} credits over {} courses, "
+            "GPA {}, ranked {} in the major"
+        )
+        return template.format(
+            row["ndzy_name"],
+            row["xs_name"],
+            row["sdxf"],
+            row["countnum"],
+            row["pjxfjd"],
+            row["pm"],
+        )
 
 
 @dataclass(slots=True)

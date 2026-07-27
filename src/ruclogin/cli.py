@@ -8,7 +8,12 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from .auth import LoginSession, check_cookies_async
+from .auth import (
+    CookieCheck,
+    LoginSession,
+    check_cookies_async,
+    check_cookies_detailed,
+)
 from .credentials import clear_credentials, update_username_and_password
 from .paths import LoginPaths
 from .settings import load_settings, migrate_settings, write_settings
@@ -120,11 +125,19 @@ def check(
     paths = LoginPaths.create(config_dir)
     settings = load_settings(paths)
     session = LoginSession(paths=paths, settings=settings)
-    message = asyncio.run(_check(session, domain, settings.check_timeout_seconds))
-    if not message:
+    result = asyncio.run(_check(session, domain, settings.check_timeout_seconds))
+    if not result.reachable:
+        # "Sign in again" is the wrong advice when the check never got an
+        # answer: the saved session was not given a chance to prove itself.
+        console.print(
+            "[red]Could not reach the server to verify the session; "
+            "check the network and try again.[/red]"
+        )
+        raise typer.Exit(2)
+    if result.message is None:
         console.print("[red]Not signed in. Run `ruclogin login` first.[/red]")
         raise typer.Exit(1)
-    console.print(message)
+    console.print(result.message)
 
 
 @app.command("reset")
@@ -144,11 +157,11 @@ def _reset(paths: LoginPaths) -> None:
     console.print("Saved session state and credentials removed.")
 
 
-async def _check(session: LoginSession, domain: str, timeout: float) -> str | None:
+async def _check(session: LoginSession, domain: str, timeout: float) -> CookieCheck:
     cookies = await session.get_cookies(cache=True, domain=domain, interactive=False)
     if not cookies:
-        return None
-    return await check_cookies_async(cookies, domain, timeout=timeout)
+        return CookieCheck(message=None, reachable=True)
+    return await check_cookies_detailed(cookies, domain, timeout=timeout)
 
 
 async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
