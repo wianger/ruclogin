@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from enum import Enum
@@ -22,10 +23,18 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 from rich.console import Console
 
+from .captcha import (
+    CaptchaReader,
+    Refusal,
+    classify_refusal,
+    decode_image_source,
+)
 from .credentials import get_username_and_password
 from .paths import LoginPaths, normalize_domain, restrict_to_owner
 from .semesters import gen_semester_codes
 from .settings import LoginSettings, load_settings
+
+LOGGER = logging.getLogger("ruclogin")
 
 V_LOGIN_URL = "https://v.ruc.edu.cn/auth/login"
 JW_LOGIN_URL = (
@@ -136,6 +145,95 @@ async def _try_prefill(page: Page, username: str, password: str) -> None:
             break
         except Exception:
             continue
+
+
+# Selectors for the sign-on form, in the order they appear on it.
+CAPTCHA_INPUT = "xpath=/html/body/div/form/div[6]/input"
+CAPTCHA_IMAGE = "xpath=/html/body/div/form/div[7]/img"
+LOGIN_BUTTON = "xpath=/html/body/div/form/div[12]/button"
+LOGIN_ALERT = "xpath=/html/body/div/form/div[11]"
+
+# How many *guesses* may be submitted. Small on purpose, and nothing like the
+# twenty the original tool allowed: a misread costs nothing because the image
+# is simply refreshed and read again, whereas a submission is the only thing
+# that is ever counted against an account.
+MAX_SUBMISSIONS = 3
+# How many times to ask for a fresh image while looking for a readable one.
+# Free -- it is a client-side click -- so the only cost of a high number is
+# seconds.
+MAX_REFRESHES = 20
+
+
+async def _read_a_code(page: Page, reader: CaptchaReader) -> str | None:
+    """Refresh the captcha until it reads as a code, or give up.
+
+    Never submits anything: this is the free half of the loop.
+    """
+    for _ in range(MAX_REFRESHES):
+        try:
+            source = await page.locator(CAPTCHA_IMAGE).first.get_attribute(
+                "src", timeout=2_000
+            )
+        except PlaywrightError:
+            return None
+        if not source:
+            return None
+        code = reader.read(decode_image_source(source))
+        if code is not None:
+            return code
+        with suppress(PlaywrightError):
+            # A new image, at no cost and against nobody's counter.
+            await page.locator(CAPTCHA_IMAGE).first.click(timeout=2_000)
+            await asyncio.sleep(0.2)
+    return None
+
+
+async def _refusal_text(page: Page) -> str:
+    with suppress(PlaywrightError):
+        return (await page.locator(LOGIN_ALERT).first.inner_text(timeout=1_000)).strip()
+    return ""
+
+
+async def _try_automatic_login(
+    page: Page,
+    *,
+    username: str,
+    password: str,
+    reader: CaptchaReader,
+    signed_in: Callable[[], Awaitable[bool]],
+) -> bool:
+    """Fill the form and submit, at most `MAX_SUBMISSIONS` times.
+
+    Retries only a refusal the page positively identifies as the captcha. A
+    wrong password is never submitted twice, and neither is a complaint we do
+    not recognise -- guessing "probably the captcha" when the page said
+    something else is exactly how an account ends up locked.
+    """
+    if not username or not password:
+        return False
+    for attempt in range(MAX_SUBMISSIONS):
+        code = await _read_a_code(page, reader)
+        if code is None:
+            LOGGER.debug("Could not read a captcha worth submitting.")
+            return False
+        try:
+            await _try_prefill(page, username, password)
+            await page.locator(CAPTCHA_INPUT).first.fill(code, timeout=2_000)
+            await page.locator(LOGIN_BUTTON).first.click(timeout=2_000)
+        except PlaywrightError:
+            return False
+        await asyncio.sleep(1.5)
+        if await signed_in():
+            LOGGER.info("Signed in automatically on attempt %s.", attempt + 1)
+            return True
+        refusal = classify_refusal(await _refusal_text(page))
+        if refusal is not Refusal.CAPTCHA:
+            LOGGER.warning(
+                "Automatic sign-in was refused (%s); leaving it to you.",
+                refusal.value,
+            )
+            return False
+    return False
 
 
 async def _capture_response_cookies(
@@ -310,6 +408,7 @@ async def _check_cookies(
 class LoginSession:
     paths: LoginPaths = field(default_factory=LoginPaths.create)
     settings: LoginSettings | None = None
+    captcha_reader: CaptchaReader = field(default_factory=CaptchaReader)
     console: Console = field(default_factory=Console)
 
     def __post_init__(self) -> None:
@@ -369,12 +468,38 @@ class LoginSession:
             page = context.pages[0] if context.pages else await context.new_page()
             await page.goto(_login_url(domain), wait_until="domcontentloaded")
             await _try_prefill(page, username, password)
-            self.console.print(
-                "[bold]Complete the single sign-on in the browser window.[/bold]\n"
-                "Captchas, QR codes and 2FA are all yours to handle. The session "
-                "is saved automatically the moment it becomes valid -- there is "
-                "nothing to confirm here, and the browser closes on its own."
+
+            async def signed_in() -> bool:
+                with suppress(PlaywrightError):
+                    raw = await context.cookies(
+                        ["https://v.ruc.edu.cn", "https://jw.ruc.edu.cn"]
+                    )
+                    seen = _cookie_map(raw)
+                    seen.update(captured_cookies)
+                    return has_required_cookies(seen, domain)
+                return False
+
+            # Tried first, and it usually finishes before anyone has looked at
+            # the window. When it does not -- an unreadable captcha, a refusal
+            # that is not the captcha's fault -- the browser is already open and
+            # waiting, which is exactly the fallback that used to be the only
+            # path.
+            solved = await _try_automatic_login(
+                page,
+                username=username,
+                password=password,
+                reader=self.captcha_reader,
+                signed_in=signed_in,
             )
+            if not solved:
+                self.console.print(
+                    "[bold]Complete the single sign-on in the browser window."
+                    "[/bold]\n"
+                    "Automatic sign-in did not get there, so the captcha, and "
+                    "any QR code or second factor, are yours. The session is "
+                    "saved the moment it becomes valid -- there is nothing to "
+                    "confirm here, and the browser closes on its own."
+                )
             # The session is detected by polling, so there is no Enter to press.
             # Anything the user has to do twice is a step worth deleting.
             deadline = time.monotonic() + self.settings.login_timeout_seconds

@@ -90,6 +90,48 @@ def login(
 
 
 @app.command()
+def credentials(
+    username: Annotated[
+        str | None,
+        typer.Option("--username", help="Student number. Prompted for if omitted."),
+    ] = None,
+    allow_plaintext_password: Annotated[
+        bool,
+        typer.Option(
+            "--allow-plaintext-password",
+            help="Store the password in the config file when no keyring exists.",
+        ),
+    ] = False,
+    config_dir: Annotated[
+        Path | None,
+        typer.Option("--config-dir", help="Use a self-contained state directory."),
+    ] = None,
+) -> None:
+    """Store the username and password that automatic sign-in uses.
+
+    Without these, signing in is always a person at a browser -- which is fine
+    until a session expires in the middle of an unattended run. The password
+    goes to the system keyring; it is only ever written to the config file if
+    you ask for that explicitly.
+    """
+    paths = LoginPaths.create(config_dir)
+    paths.ensure()
+    name = username or typer.prompt("Student number")
+    password = typer.prompt("Password", hide_input=True)
+    update_username_and_password(
+        name,
+        password,
+        allow_plaintext_fallback=allow_plaintext_password,
+        paths=paths,
+    )
+    console.print(f"Saved credentials for [bold]{name}[/bold].")
+    console.print(
+        "[dim]`ruclogin login` will now try to sign in on its own, and fall "
+        "back to the browser if it cannot.[/dim]"
+    )
+
+
+@app.command()
 def paths(
     config_dir: Annotated[
         Path | None,
