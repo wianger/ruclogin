@@ -181,5 +181,15 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
     )
 
 
+# Failures a user can act on: a bad config file, an unreachable server, a
+# browser that will not start. Not bugs.
+EXPECTED_FAILURES = (ValueError, RuntimeError, TimeoutError, OSError)
+
+
 def entry_point() -> None:
-    app()
+    """Run the CLI, keeping actionable failures off the traceback path."""
+    try:
+        app()
+    except EXPECTED_FAILURES as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
