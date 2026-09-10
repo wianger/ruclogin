@@ -162,6 +162,9 @@ MAX_SUBMISSIONS = 3
 # Free -- it is a client-side click -- so the only cost of a high number is
 # seconds.
 MAX_REFRESHES = 20
+# Long enough for cookies to settle after an automatic sign-in, and no longer.
+# Nothing waits for a person on this path -- see `wait_for_human`.
+SETTLE_SECONDS = 8.0
 
 
 async def _read_a_code(page: Page, reader: CaptchaReader) -> str | None:
@@ -424,7 +427,16 @@ class LoginSession:
         headless: bool | None = None,
         username: str = "",
         password: str = "",
+        wait_for_human: bool = True,
     ) -> dict[str, str]:
+        """Sign in, automatically where possible and by hand where not.
+
+        Pass ``wait_for_human=False`` from inside a run. Waiting five minutes
+        for somebody to solve a captcha is the right thing to do when they
+        asked to sign in and are sitting there; in the middle of an unattended
+        night it is five minutes of not sending requests, followed by the same
+        failure. On that path the automatic attempt is the whole of it.
+        """
         domain = normalize_domain(domain)
         assert self.settings is not None
         username = username or self.settings.username
@@ -491,7 +503,7 @@ class LoginSession:
                 reader=self.captcha_reader,
                 signed_in=signed_in,
             )
-            if not solved:
+            if not solved and wait_for_human:
                 self.console.print(
                     "[bold]Complete the single sign-on in the browser window."
                     "[/bold]\n"
@@ -502,7 +514,11 @@ class LoginSession:
                 )
             # The session is detected by polling, so there is no Enter to press.
             # Anything the user has to do twice is a step worth deleting.
-            deadline = time.monotonic() + self.settings.login_timeout_seconds
+            deadline = time.monotonic() + (
+                self.settings.login_timeout_seconds
+                if wait_for_human
+                else SETTLE_SECONDS
+            )
             cookies: dict[str, str] = {}
             with self.console.status("Waiting for sign-in...") as status:
                 while time.monotonic() < deadline:
