@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -18,6 +20,10 @@ from .auth import (
 from .credentials import clear_credentials, update_username_and_password
 from .paths import LoginPaths
 from .settings import load_settings, migrate_settings, write_settings
+
+# Set these to store credentials without a terminal to type them at.
+USERNAME_VARIABLE = "RUCLOGIN_USERNAME"
+PASSWORD_VARIABLE = "RUCLOGIN_PASSWORD"
 
 console = Console()
 app = typer.Typer(
@@ -116,8 +122,21 @@ def credentials(
     """
     paths = LoginPaths.create(config_dir)
     paths.ensure()
-    name = username or typer.prompt("Student number")
-    password = typer.prompt("Password", hide_input=True)
+    name = username or os.environ.get(USERNAME_VARIABLE, "")
+    password = os.environ.get(PASSWORD_VARIABLE, "")
+    if not (name and password) and not sys.stdin.isatty():
+        # Not "Aborted." A prompt with no terminal to prompt at reaches EOF the
+        # instant it is opened, and the reason has to be said out loud or the
+        # only clue is a one-word abort.
+        console.print(
+            "[red]No terminal to ask on.[/red] Run this in a terminal, or set "
+            f"{USERNAME_VARIABLE} and {PASSWORD_VARIABLE} in the environment.\n"
+            "[dim]Prefer the terminal: a password passed any other way tends to "
+            "end up in a shell history or a log.[/dim]"
+        )
+        raise typer.Exit(1)
+    name = name or typer.prompt("Student number")
+    password = password or typer.prompt("Password", hide_input=True)
     update_username_and_password(
         name,
         password,
