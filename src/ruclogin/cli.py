@@ -86,12 +86,37 @@ def _offer_to_store_credentials(paths: LoginPaths, *, allow_plaintext: bool) -> 
     secret = typer.prompt("Password", hide_input=True, default="", show_default=False)
     if not secret:
         return
-    update_username_and_password(
-        name,
-        secret,
-        allow_plaintext_fallback=allow_plaintext,
-        paths=paths,
-    )
+    try:
+        update_username_and_password(
+            name,
+            secret,
+            allow_plaintext_fallback=allow_plaintext,
+            paths=paths,
+        )
+    except RuntimeError:
+        # No keyring -- common on WSL and on a bare server. Offering the choice
+        # here spends the password that was just typed; aborting throws it away
+        # and, worse, takes the whole sign-in down with it, when the browser
+        # sitting behind this prompt would have worked fine.
+        console.print(
+            "[yellow]No system keyring available to store the password in."
+            "[/yellow]\n"
+            f"[dim]It can go in {paths.config_file} instead, readable only by "
+            "you (mode 600). Anyone who can read that file, or a backup of it, "
+            "can read the password.[/dim]"
+        )
+        if not typer.confirm("Store it in the config file?", default=False):
+            console.print(
+                "[dim]Not stored. Signing in at the browser instead; automatic "
+                "sign-in will stay unavailable until a password is saved.[/dim]"
+            )
+            return
+        update_username_and_password(
+            name,
+            secret,
+            allow_plaintext_fallback=True,
+            paths=paths,
+        )
 
 
 @app.command()
@@ -282,7 +307,11 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
         cookies = await session.interactive_login(domain=domain, trace=trace)
     except RuntimeError as exc:
         console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1) from None
+        # SystemExit, not typer.Exit: this is outside Click's runtime, which is
+        # what turns a typer.Exit into an exit code. Raised here it simply
+        # escapes, and the traceback it prints is the exact thing this function
+        # exists to prevent.
+        raise SystemExit(1) from None
     message = await check_cookies_async(
         cookies, domain, timeout=settings.check_timeout_seconds
     )
@@ -303,4 +332,8 @@ def entry_point() -> None:
         app()
     except EXPECTED_FAILURES as exc:
         console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1) from None
+        # SystemExit, not typer.Exit: this is outside Click's runtime, which is
+        # what turns a typer.Exit into an exit code. Raised here it simply
+        # escapes, and the traceback it prints is the exact thing this function
+        # exists to prevent.
+        raise SystemExit(1) from None
