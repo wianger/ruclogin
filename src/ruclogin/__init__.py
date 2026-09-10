@@ -1,6 +1,7 @@
 from .auth import (
     CookieCheck,
     LoginSession,
+    SessionState,
     check_cookies_async,
     check_cookies_detailed,
 )
@@ -10,6 +11,7 @@ from .semesters import code2semester, gen_semester_codes, semester2code
 __all__ = [
     "CookieCheck",
     "LoginSession",
+    "SessionState",
     "check_cookies_async",
     "check_cookies_detailed",
     "code2semester",

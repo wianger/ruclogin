@@ -6,6 +6,7 @@ import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
+from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, cast
@@ -180,22 +181,38 @@ async def _launch_persistent_context(
         )
 
 
-@dataclass(slots=True, frozen=True)
-class CookieCheck:
-    """Outcome of a session check.
+class SessionState(Enum):
+    """What a session check found. Exactly one of these is true.
 
-    ``reachable`` is what separates "the session is dead" from "the check did
-    not get an answer". A timeout looks exactly like an expired session to a
-    caller that only sees ``message is None``, and acting on that -- forcing a
-    sign-in -- is the wrong move for a network blip.
+    This used to be three fields -- ``message``, ``reachable`` and a ``valid``
+    derived from whether the message was None -- which callers decoded by
+    implication, differently in each place. The distinction that matters is
+    between EXPIRED and UNREACHABLE: a timeout looks exactly like a dead
+    session to anyone reading ``message is None``, and acting on it by forcing
+    a sign-in opens a browser mid-run over a network blip.
     """
 
-    message: str | None
-    reachable: bool
+    VALID = "valid"
+    EXPIRED = "expired"
+    UNREACHABLE = "unreachable"
+
+
+@dataclass(slots=True, frozen=True)
+class CookieCheck:
+    """Outcome of a session check: a state, plus who the session belongs to."""
+
+    state: SessionState
+    message: str | None = None
+    """Who is signed in, when the state is VALID. Detail, never a signal."""
 
     @property
     def valid(self) -> bool:
-        return self.message is not None
+        return self.state is SessionState.VALID
+
+    @property
+    def reachable(self) -> bool:
+        """The academic system answered, whatever it said."""
+        return self.state is not SessionState.UNREACHABLE
 
 
 async def check_cookies_detailed(
@@ -206,22 +223,25 @@ async def check_cookies_detailed(
 ) -> CookieCheck:
     domain = normalize_domain(domain)
     try:
+        message = await _check_cookies(cookies, domain, timeout=timeout)
         return CookieCheck(
-            message=await _check_cookies(cookies, domain, timeout=timeout),
-            reachable=True,
+            state=SessionState.VALID if message else SessionState.EXPIRED,
+            message=message,
         )
     except httpx.HTTPStatusError as exc:
         # 401/403 is the server saying the session is no good; anything else
         # (502, 504, a maintenance page) says nothing about the session.
         unauthorized = exc.response.status_code in {401, 403}
-        return CookieCheck(message=None, reachable=unauthorized)
+        return CookieCheck(
+            state=SessionState.EXPIRED if unauthorized else SessionState.UNREACHABLE
+        )
     except httpx.HTTPError:
         # Timeouts, connection resets, DNS failures: no verdict was reached.
-        return CookieCheck(message=None, reachable=False)
+        return CookieCheck(state=SessionState.UNREACHABLE)
     except Exception:
         # A 200 the parser cannot make sense of -- the academic system answers
         # a dead session with a body that has no data rows.
-        return CookieCheck(message=None, reachable=True)
+        return CookieCheck(state=SessionState.EXPIRED)
 
 
 async def check_cookies_async(

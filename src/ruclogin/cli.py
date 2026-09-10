@@ -11,6 +11,7 @@ from rich.table import Table
 from .auth import (
     CookieCheck,
     LoginSession,
+    SessionState,
     check_cookies_async,
     check_cookies_detailed,
 )
@@ -126,7 +127,7 @@ def check(
     settings = load_settings(paths)
     session = LoginSession(paths=paths, settings=settings)
     result = asyncio.run(_check(session, domain, settings.check_timeout_seconds))
-    if not result.reachable:
+    if result.state is SessionState.UNREACHABLE:
         # "Sign in again" is the wrong advice when the check never got an
         # answer: the saved session was not given a chance to prove itself.
         console.print(
@@ -134,10 +135,10 @@ def check(
             "check the network and try again.[/red]"
         )
         raise typer.Exit(2)
-    if result.message is None:
+    if result.state is SessionState.EXPIRED:
         console.print("[red]Not signed in. Run `ruclogin login` first.[/red]")
         raise typer.Exit(1)
-    console.print(result.message)
+    console.print(result.message or "Session accepted by the server.")
 
 
 @app.command("reset")
@@ -160,7 +161,8 @@ def _reset(paths: LoginPaths) -> None:
 async def _check(session: LoginSession, domain: str, timeout: float) -> CookieCheck:
     cookies = await session.get_cookies(cache=True, domain=domain, interactive=False)
     if not cookies:
-        return CookieCheck(message=None, reachable=True)
+        # Nothing saved is not the server's verdict; there is nothing to check.
+        return CookieCheck(state=SessionState.EXPIRED)
     return await check_cookies_detailed(cookies, domain, timeout=timeout)
 
 
