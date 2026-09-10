@@ -17,13 +17,27 @@ from .auth import (
     check_cookies_async,
     check_cookies_detailed,
 )
-from .credentials import clear_credentials, update_username_and_password
+from .credentials import (
+    clear_credentials,
+    get_username_and_password,
+    update_username_and_password,
+)
 from .paths import LoginPaths
 from .settings import load_settings, migrate_settings, write_settings
 
 # Set these to store credentials without a terminal to type them at.
 USERNAME_VARIABLE = "RUCLOGIN_USERNAME"
 PASSWORD_VARIABLE = "RUCLOGIN_PASSWORD"
+
+
+def _has_a_terminal() -> bool:
+    """Whether there is anyone to prompt.
+
+    A prompt opened without one reaches EOF at once and exits saying only
+    "Aborted.", so every prompt asks this first and explains itself instead.
+    """
+    return sys.stdin.isatty()
+
 
 console = Console()
 app = typer.Typer(
@@ -46,6 +60,38 @@ def _show_paths(paths: LoginPaths) -> None:
     table.add_row("v storage_state", str(paths.storage_state_path("v")))
     table.add_row("v profile", str(paths.browser_profile_dir("v")))
     console.print(table)
+
+
+def _offer_to_store_credentials(paths: LoginPaths, *, allow_plaintext: bool) -> None:
+    """Ask for credentials once, if there are none and someone is there to ask.
+
+    Signing in needs them, and a first run should not be a scavenger hunt for a
+    second command: this is the moment the user is already thinking about
+    signing in. Skippable, because signing in by hand at the browser remains a
+    perfectly good answer.
+    """
+    username, password = get_username_and_password(paths)
+    if (username and password) or not _has_a_terminal():
+        return
+    console.print(
+        "[bold]No credentials stored.[/bold] With them, signing in happens on "
+        "its own -- including the captcha -- and a session that expires during "
+        "a run can be renewed without you.\n"
+        "[dim]Press Enter at either prompt to skip and sign in at the browser "
+        "instead.[/dim]"
+    )
+    name = username or typer.prompt("Student number", default="", show_default=False)
+    if not name:
+        return
+    secret = typer.prompt("Password", hide_input=True, default="", show_default=False)
+    if not secret:
+        return
+    update_username_and_password(
+        name,
+        secret,
+        allow_plaintext_fallback=allow_plaintext,
+        paths=paths,
+    )
 
 
 @app.command()
@@ -92,6 +138,8 @@ def login(
             allow_plaintext_fallback=allow_plaintext_password,
             paths=paths,
         )
+    paths.ensure()
+    _offer_to_store_credentials(paths, allow_plaintext=allow_plaintext_password)
     asyncio.run(_login(paths, domain=domain, trace=trace))
 
 
@@ -124,7 +172,7 @@ def credentials(
     paths.ensure()
     name = username or os.environ.get(USERNAME_VARIABLE, "")
     password = os.environ.get(PASSWORD_VARIABLE, "")
-    if not (name and password) and not sys.stdin.isatty():
+    if not (name and password) and not _has_a_terminal():
         # Not "Aborted." A prompt with no terminal to prompt at reaches EOF the
         # instant it is opened, and the reason has to be said out loud or the
         # only clue is a one-word abort.
