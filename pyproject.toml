@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ruclogin"
-version = "1.0.0a0"
+version = "1.0.0a1"
 description = "Login to RUC services and manage persistent auth state."
 readme = "README.md"
 requires-python = ">=3.12"
