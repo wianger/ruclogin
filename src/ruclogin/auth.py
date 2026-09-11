@@ -367,15 +367,6 @@ class CookieCheck:
     message: str | None = None
     """Who is signed in, when the state is VALID. Detail, never a signal."""
 
-    @property
-    def valid(self) -> bool:
-        return self.state is SessionState.VALID
-
-    @property
-    def reachable(self) -> bool:
-        """The academic system answered, whatever it said."""
-        return self.state is not SessionState.UNREACHABLE
-
 
 async def check_cookies_detailed(
     cookies: dict[str, str],

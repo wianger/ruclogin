@@ -44,31 +44,3 @@ class ConsoleVoice:
     def status(self, text: str) -> Generator[Status]:
         with self.console.status(text) as status:
             yield status
-
-
-class SilentVoice:
-    """Nobody is listening: a run's mid-night sign-in, or a test."""
-
-    def say(self, text: str) -> None:
-        del text
-
-    @contextmanager
-    def status(self, text: str) -> Generator[Status]:
-        del text
-        yield self
-
-    def update(self, status: str) -> None:
-        del status
-
-
-class RecordingVoice(SilentVoice):
-    """Keeps what was said, for a test to read back."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-
-    def say(self, text: str) -> None:
-        self.lines.append(text)
-
-    def update(self, status: str) -> None:
-        self.lines.append(status)
