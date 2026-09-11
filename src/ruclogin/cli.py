@@ -152,7 +152,32 @@ def login(
     ] = None,
 ) -> None:
     """Sign in through the browser and save the session."""
-    paths = LoginPaths.create(config_dir)
+    sign_in(
+        LoginPaths.create(config_dir),
+        domain=domain,
+        trace=trace,
+        username=username,
+        password=password,
+        browser=browser,
+        allow_plaintext_password=allow_plaintext_password,
+    )
+
+
+def sign_in(
+    paths: LoginPaths,
+    *,
+    domain: str = "jw",
+    trace: bool = False,
+    username: str | None = None,
+    password: str | None = None,
+    browser: str | None = None,
+    allow_plaintext_password: bool = False,
+) -> None:
+    """Everything `ruclogin login` does, for another CLI to offer as its own.
+
+    `ruccourse login` is this with `ruccourse`'s own login directory, so a
+    user of that tool never has to know there is a second one.
+    """
     if browser:
         settings = load_settings(paths, {"browser": browser.lower()})
         write_settings(settings, paths)
