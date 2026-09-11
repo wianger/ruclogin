@@ -33,6 +33,7 @@ from .credentials import get_username_and_password
 from .paths import LoginPaths, normalize_domain, restrict_to_owner
 from .semesters import gen_semester_codes
 from .settings import LoginSettings, load_settings
+from .voice import ConsoleVoice, Voice
 
 LOGGER = logging.getLogger("ruclogin")
 
@@ -258,7 +259,7 @@ async def _launch_persistent_context(
     user_data_dir: Path,
     launch_options: dict[str, Any],
     browser_name: str,
-    console: Console,
+    voice: Voice,
     announce_fallback: bool = True,
 ) -> BrowserContext:
     try:
@@ -270,7 +271,7 @@ async def _launch_persistent_context(
         if "channel" not in launch_options:
             raise
         if announce_fallback:
-            console.print(
+            voice.say(
                 f"Browser channel {browser_name!r} is unavailable; "
                 "falling back to Playwright's bundled Chromium."
             )
@@ -473,9 +474,16 @@ class LoginSession:
     settings: LoginSettings | None = None
     captcha_reader: CaptchaReader = field(default_factory=CaptchaReader)
     console: Console = field(default_factory=Console)
+    """Where the CLI's lines go. Kept so a caller with one Console for
+    everything on screen can hand it over; `voice` is built from it."""
+    voice: Voice | None = None
+    """Where everything said goes. Defaults to the console; a full-screen
+    app gives its own."""
+    _speaker: Voice = field(init=False)
 
     def __post_init__(self) -> None:
         self.paths.ensure()
+        self._speaker = self.voice or ConsoleVoice(self.console)
         if self.settings is None:
             self.settings = load_settings(self.paths)
 
@@ -523,7 +531,7 @@ class LoginSession:
             except (TimeoutError, RuntimeError) as exc:
                 if not wait_for_human:
                     raise
-                self.console.print(
+                self._speaker.say(
                     f"[yellow]Automatic sign-in did not get there ({exc}).[/yellow] "
                     "Opening a browser window to finish in."
                 )
@@ -576,7 +584,7 @@ class LoginSession:
                         signed_in=lambda: _has_session(context, captured, domain),
                     )
                     if not solved and wait_for_human:
-                        self.console.print(
+                        self._speaker.say(
                             "[bold]Complete the single sign-on in the browser "
                             "window.[/bold]\n"
                             "Automatic sign-in did not get there, so the captcha, "
@@ -626,7 +634,7 @@ class LoginSession:
             user_data_dir=launch.profile_dir,
             launch_options=launch.options,
             browser_name=launch.browser_name,
-            console=self.console,
+            voice=self._speaker,
         )
         if trace:
             await context.tracing.start(screenshots=True, snapshots=True, sources=True)
@@ -640,7 +648,7 @@ class LoginSession:
                 trace_path = self.paths.trace_path(f"ruclogin-{domain}")
                 with suppress(PlaywrightError):
                     await context.tracing.stop(path=str(trace_path))
-                    self.console.print(f"Playwright trace saved to {trace_path}")
+                    self._speaker.say(f"Playwright trace saved to {trace_path}")
             with suppress(PlaywrightError):
                 await context.close()
 
@@ -660,7 +668,7 @@ class LoginSession:
         out of *seconds* raises `TimeoutError`.
         """
         deadline = time.monotonic() + seconds
-        with self.console.status("Waiting for sign-in...") as status:
+        with self._speaker.status("Waiting for sign-in...") as status:
             while time.monotonic() < deadline:
                 try:
                     cookies = await _session_cookies(context, captured)
@@ -700,7 +708,7 @@ class LoginSession:
             user_data_dir=recovery.profile_dir,
             launch_options=recovery.options,
             browser_name=recovery.browser_name,
-            console=self.console,
+            voice=self._speaker,
             announce_fallback=False,
         )
         try:
