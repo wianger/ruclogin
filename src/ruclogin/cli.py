@@ -318,7 +318,7 @@ def _reset(paths: LoginPaths) -> None:
 
 
 async def _check(session: LoginSession, domain: str, timeout: float) -> CookieCheck:
-    cookies = await session.get_cookies(cache=True, domain=domain, interactive=False)
+    cookies = await session.saved_session(domain)
     if not cookies:
         # Nothing saved is not the server's verdict; there is nothing to check.
         return CookieCheck(state=SessionState.EXPIRED)

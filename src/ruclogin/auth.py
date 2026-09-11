@@ -4,8 +4,8 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from enum import Enum
 from http.cookies import SimpleCookie
@@ -282,6 +282,66 @@ async def _launch_persistent_context(
         )
 
 
+class _BrowserClosedError(Exception):
+    """The window went away under the poll."""
+
+
+@dataclass(frozen=True, slots=True)
+class _LaunchPlan:
+    """How to launch the browser: channel, window or not, and whose profile."""
+
+    browser_name: str
+    options: dict[str, Any]
+    profile_dir: Path
+
+    @classmethod
+    def from_settings(
+        cls, settings: LoginSettings, *, headless: bool | None, profile_dir: Path
+    ) -> _LaunchPlan:
+        browser_name = settings.browser.lower()
+        options: dict[str, Any] = {
+            "headless": settings.headless if headless is None else headless
+        }
+        if browser_name in {"chrome", "msedge"}:
+            options["channel"] = browser_name
+        return cls(browser_name=browser_name, options=options, profile_dir=profile_dir)
+
+
+def _capture_cookies(context: BrowserContext) -> dict[str, str]:
+    """Collect cookies from `Set-Cookie` headers as responses arrive.
+
+    Some of the session cookies never reach the context's own jar in time to
+    be read; the headers are the surer source.
+    """
+    captured: dict[str, str] = {}
+    tasks: set[asyncio.Task[None]] = set()
+
+    def on_response(response: Response) -> None:
+        task = asyncio.create_task(_capture_response_cookies(response, captured))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    context.on("response", on_response)
+    return captured
+
+
+async def _session_cookies(
+    context: BrowserContext, captured: Mapping[str, str]
+) -> dict[str, str]:
+    raw = await context.cookies(["https://v.ruc.edu.cn", "https://jw.ruc.edu.cn"])
+    cookies = _cookie_map(raw)
+    cookies.update(captured)
+    return cookies
+
+
+async def _has_session(
+    context: BrowserContext, captured: Mapping[str, str], domain: str
+) -> bool:
+    with suppress(PlaywrightError):
+        return has_required_cookies(await _session_cookies(context, captured), domain)
+    return False
+
+
 class SessionState(Enum):
     """What a session check found. Exactly one of these is true.
 
@@ -488,199 +548,198 @@ class LoginSession:
     ) -> dict[str, str]:
         """One browser session: try the form, wait for a session, save it."""
         assert self.settings is not None
-        state_path = self.paths.storage_state_path(domain)
-        profile_dir = self.paths.browser_profile_dir(domain)
-        trace_path = self.paths.trace_path(f"ruclogin-{domain}")
-
+        launch = _LaunchPlan.from_settings(
+            self.settings,
+            headless=headless,
+            profile_dir=self.paths.browser_profile_dir(domain),
+        )
         async with async_playwright() as playwright:
-            browser_name = self.settings.browser.lower()
-            launch_options: dict[str, Any] = {
-                "headless": self.settings.headless if headless is None else headless
-            }
-            if browser_name in {"chrome", "msedge"}:
-                launch_options["channel"] = browser_name
-            context = await _launch_persistent_context(
-                playwright,
-                user_data_dir=profile_dir,
-                launch_options=launch_options,
-                browser_name=browser_name,
-                console=self.console,
-            )
-            captured_cookies: dict[str, str] = {}
-            capture_tasks: set[asyncio.Task[None]] = set()
-
-            def on_response(response: Response) -> None:
-                task = asyncio.create_task(
-                    _capture_response_cookies(response, captured_cookies)
-                )
-                capture_tasks.add(task)
-                task.add_done_callback(capture_tasks.discard)
-
-            context.on("response", on_response)
-            if trace:
-                await context.tracing.start(
-                    screenshots=True,
-                    snapshots=True,
-                    sources=True,
-                )
-            page = context.pages[0] if context.pages else await context.new_page()
-            await page.goto(_login_url(domain), wait_until="domcontentloaded")
-            await _try_prefill(page, username, password)
-
-            async def signed_in() -> bool:
-                with suppress(PlaywrightError):
-                    raw = await context.cookies(
-                        ["https://v.ruc.edu.cn", "https://jw.ruc.edu.cn"]
+            try:
+                async with self._browser(
+                    playwright, launch, trace=trace, domain=domain
+                ) as context:
+                    captured = _capture_cookies(context)
+                    page = (
+                        context.pages[0] if context.pages else await context.new_page()
                     )
-                    seen = _cookie_map(raw)
-                    seen.update(captured_cookies)
-                    return has_required_cookies(seen, domain)
-                return False
-
-            # Tried first, and it usually finishes before anyone has looked at
-            # the window. When it does not -- an unreadable captcha, a refusal
-            # that is not the captcha's fault -- the browser is already open and
-            # waiting, which is exactly the fallback that used to be the only
-            # path.
-            solved = await _try_automatic_login(
-                page,
-                username=username,
-                password=password,
-                reader=self.captcha_reader,
-                signed_in=signed_in,
-            )
-            if not solved and wait_for_human:
-                self.console.print(
-                    "[bold]Complete the single sign-on in the browser window."
-                    "[/bold]\n"
-                    "Automatic sign-in did not get there, so the captcha, and "
-                    "any QR code or second factor, are yours. The session is "
-                    "saved the moment it becomes valid -- there is nothing to "
-                    "confirm here, and the browser closes on its own."
-                )
-            # The session is detected by polling, so there is no Enter to press.
-            # Anything the user has to do twice is a step worth deleting.
-            deadline = time.monotonic() + (
-                self.settings.login_timeout_seconds
-                if wait_for_human
-                else SETTLE_SECONDS
-            )
-            cookies: dict[str, str] = {}
-            with self.console.status("Waiting for sign-in...") as status:
-                while time.monotonic() < deadline:
-                    try:
-                        raw_cookies = await context.cookies(
-                            ["https://v.ruc.edu.cn", "https://jw.ruc.edu.cn"]
-                        )
-                        cookies = _cookie_map(raw_cookies)
-                        cookies.update(captured_cookies)
-                    except PlaywrightError:
-                        cookies = await self._recover_cookies_from_closed_browser(
-                            playwright=playwright,
-                            domain=domain,
-                            profile_dir=profile_dir,
-                            state_path=state_path,
-                            launch_options=launch_options,
-                            browser_name=browser_name,
-                        )
-                        if cookies:
-                            break
-                        msg = (
-                            "The browser was closed before a valid session could "
-                            "be read. SESSION/token are session cookies and do "
-                            "not survive it. Re-run `ruclogin login` and let the "
-                            "browser close itself once you are signed in."
-                        )
-                        raise RuntimeError(msg) from None
-                    if has_required_cookies(cookies, domain):
-                        await context.storage_state(path=str(state_path))
-                        restrict_to_owner(state_path)
-                        write_cookie_cache(self.paths, domain, cookies)
-                        break
-                    remaining = int(deadline - time.monotonic())
-                    status.update(
-                        f"Waiting for sign-in... ({remaining}s before timeout)"
+                    await page.goto(_login_url(domain), wait_until="domcontentloaded")
+                    await _try_prefill(page, username, password)
+                    # Tried first, and it usually finishes before anyone has
+                    # looked at the window. When it does not -- an unreadable
+                    # captcha, a refusal that is not the captcha's fault -- the
+                    # browser is already open and waiting.
+                    solved = await _try_automatic_login(
+                        page,
+                        username=username,
+                        password=password,
+                        reader=self.captcha_reader,
+                        signed_in=lambda: _has_session(context, captured, domain),
                     )
-                    await asyncio.sleep(1)
-                else:
-                    await context.close()
-                    msg = "Timed out waiting for sign-in to complete in the browser."
-                    raise TimeoutError(msg)
+                    if not solved and wait_for_human:
+                        self.console.print(
+                            "[bold]Complete the single sign-on in the browser "
+                            "window.[/bold]\n"
+                            "Automatic sign-in did not get there, so the captcha, "
+                            "and any QR code or second factor, are yours. The "
+                            "session is saved the moment it becomes valid -- there "
+                            "is nothing to confirm here, and the browser closes on "
+                            "its own."
+                        )
+                    cookies = await self._await_session(
+                        context,
+                        captured,
+                        domain=domain,
+                        seconds=(
+                            self.settings.login_timeout_seconds
+                            if wait_for_human
+                            else SETTLE_SECONDS
+                        ),
+                    )
+            except _BrowserClosedError:
+                # One of the ways a person says "done" is to close the window.
+                # The session cookies may still be in the profile on disk.
+                cookies = await self._recover_cookies_from_closed_browser(
+                    playwright, launch, domain=domain
+                )
+                if not cookies:
+                    msg = (
+                        "The browser was closed before a valid session could "
+                        "be read. SESSION/token are session cookies and do "
+                        "not survive it. Re-run `ruclogin login` and let the "
+                        "browser close itself once you are signed in."
+                    )
+                    raise RuntimeError(msg) from None
+        return cookies
+
+    @asynccontextmanager
+    async def _browser(
+        self,
+        playwright: Playwright,
+        launch: _LaunchPlan,
+        *,
+        trace: bool,
+        domain: str,
+    ) -> AsyncGenerator[BrowserContext]:
+        """A browser context that traces if asked and always closes."""
+        context = await _launch_persistent_context(
+            playwright,
+            user_data_dir=launch.profile_dir,
+            launch_options=launch.options,
+            browser_name=launch.browser_name,
+            console=self.console,
+        )
+        if trace:
+            await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+        try:
+            yield context
+        finally:
+            # The window may already be gone -- that is one of the ways of
+            # saying "done" -- so neither the trace nor the close may assume
+            # it is there.
             if trace:
+                trace_path = self.paths.trace_path(f"ruclogin-{domain}")
                 with suppress(PlaywrightError):
                     await context.tracing.stop(path=str(trace_path))
                     self.console.print(f"Playwright trace saved to {trace_path}")
             with suppress(PlaywrightError):
                 await context.close()
-            return cookies
+
+    async def _await_session(
+        self,
+        context: BrowserContext,
+        captured: Mapping[str, str],
+        *,
+        domain: str,
+        seconds: float,
+    ) -> dict[str, str]:
+        """Poll until the cookies say we are signed in, then save them.
+
+        The session is detected by polling, so there is no Enter to press:
+        anything the user has to do twice is a step worth deleting. A browser
+        that disappears under the poll raises `_BrowserClosedError`; running
+        out of *seconds* raises `TimeoutError`.
+        """
+        deadline = time.monotonic() + seconds
+        with self.console.status("Waiting for sign-in...") as status:
+            while time.monotonic() < deadline:
+                try:
+                    cookies = await _session_cookies(context, captured)
+                except PlaywrightError:
+                    raise _BrowserClosedError from None
+                if has_required_cookies(cookies, domain):
+                    await self._save(context, domain, cookies)
+                    return cookies
+                remaining = int(deadline - time.monotonic())
+                status.update(f"Waiting for sign-in... ({remaining}s before timeout)")
+                await asyncio.sleep(1)
+        msg = "Timed out waiting for sign-in to complete in the browser."
+        raise TimeoutError(msg)
+
+    async def _save(
+        self, context: BrowserContext, domain: str, cookies: dict[str, str]
+    ) -> None:
+        state_path = self.paths.storage_state_path(domain)
+        await context.storage_state(path=str(state_path))
+        restrict_to_owner(state_path)
+        write_cookie_cache(self.paths, domain, cookies)
 
     async def _recover_cookies_from_closed_browser(
         self,
-        *,
         playwright: Playwright,
+        launch: _LaunchPlan,
+        *,
         domain: str,
-        profile_dir: Path,
-        state_path: Path,
-        launch_options: dict[str, Any],
-        browser_name: str,
     ) -> dict[str, str]:
-        assert self.settings is not None
-        recovery_options = dict(launch_options)
-        recovery_options["headless"] = True
+        recovery = _LaunchPlan(
+            browser_name=launch.browser_name,
+            options={**launch.options, "headless": True},
+            profile_dir=launch.profile_dir,
+        )
         context = await _launch_persistent_context(
             playwright,
-            user_data_dir=profile_dir,
-            launch_options=recovery_options,
-            browser_name=browser_name,
+            user_data_dir=recovery.profile_dir,
+            launch_options=recovery.options,
+            browser_name=recovery.browser_name,
             console=self.console,
             announce_fallback=False,
         )
         try:
-            deadline = time.monotonic() + 20
             page = context.pages[0] if context.pages else await context.new_page()
             with suppress(PlaywrightError):
                 await page.goto(_login_url(domain), wait_until="domcontentloaded")
+            deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
-                raw_cookies = await context.cookies(
-                    ["https://v.ruc.edu.cn", "https://jw.ruc.edu.cn"]
-                )
-                cookies = _cookie_map(raw_cookies)
+                cookies = await _session_cookies(context, {})
                 if has_required_cookies(cookies, domain):
-                    await context.storage_state(path=str(state_path))
-                    restrict_to_owner(state_path)
-                    write_cookie_cache(self.paths, domain, cookies)
+                    await self._save(context, domain, cookies)
                     return cookies
                 await asyncio.sleep(1)
             return {}
         finally:
             await context.close()
 
-    async def get_cookies(
-        self,
-        *,
-        cache: bool = True,
-        domain: str = "v",
-        interactive: bool = True,
-    ) -> dict[str, str]:
-        """Return a usable session, signing in if there is not one.
+    async def saved_session(self, domain: str = "v") -> dict[str, str] | None:
+        """The session on disk, if there is a usable one. Never signs in.
 
-        Pass ``interactive=False`` for read-only callers such as `check`:
-        popping up a browser window is a surprising answer to "am I signed
-        in?", so they get an empty mapping instead.
+        For read-only callers such as `check`: popping up a browser window is
+        a surprising answer to "am I signed in?".
         """
         domain = normalize_domain(domain)
-        assert self.settings is not None
-        if cache:
-            for cookies in [
-                load_cookie_cache(self.paths, domain),
-                load_storage_cookies(self.paths, domain),
-            ]:
-                if has_required_cookies(cookies, domain):
-                    write_cookie_cache(self.paths, domain, cookies)
-                    return cookies
-        if not interactive:
-            return {}
-        return await self.interactive_login(domain=domain)
+        for cookies in [
+            load_cookie_cache(self.paths, domain),
+            load_storage_cookies(self.paths, domain),
+        ]:
+            if has_required_cookies(cookies, domain):
+                write_cookie_cache(self.paths, domain, cookies)
+                return cookies
+        return None
+
+    async def ensure_session(self, domain: str = "v") -> dict[str, str]:
+        """A usable session: the saved one, or a fresh sign-in."""
+        saved = await self.saved_session(domain)
+        if saved is not None:
+            return saved
+        return await self.interactive_login(domain=normalize_domain(domain))
 
     def reset(self) -> None:
         for domain in ["v", "jw"]:
