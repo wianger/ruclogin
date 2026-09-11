@@ -431,6 +431,12 @@ class LoginSession:
     ) -> dict[str, str]:
         """Sign in, automatically where possible and by hand where not.
 
+        With credentials, the automatic attempt runs first in a headless
+        browser: nobody needs to see a form fill itself in, and nothing should
+        pop up in the middle of a run. Only when that does not get there --
+        an unreadable captcha, a second factor -- and somebody may be waited
+        for, does a window open for them to finish in.
+
         Pass ``wait_for_human=False`` from inside a run. Waiting five minutes
         for somebody to solve a captcha is the right thing to do when they
         asked to sign in and are sitting there; in the middle of an unattended
@@ -442,6 +448,46 @@ class LoginSession:
         username = username or self.settings.username
         if not password:
             _, password = get_username_and_password(self.paths, self.settings)
+        # `headless=False` is an explicit request for a window; anything else
+        # earns the quiet attempt first.
+        if username and password and headless is not False:
+            try:
+                return await self._sign_in_once(
+                    domain,
+                    trace=trace,
+                    headless=True,
+                    username=username,
+                    password=password,
+                    wait_for_human=False,
+                )
+            except (TimeoutError, RuntimeError) as exc:
+                if not wait_for_human:
+                    raise
+                self.console.print(
+                    f"[yellow]Automatic sign-in did not get there ({exc}).[/yellow] "
+                    "Opening a browser window to finish in."
+                )
+        return await self._sign_in_once(
+            domain,
+            trace=trace,
+            headless=headless,
+            username=username,
+            password=password,
+            wait_for_human=wait_for_human,
+        )
+
+    async def _sign_in_once(
+        self,
+        domain: str,
+        *,
+        trace: bool,
+        headless: bool | None,
+        username: str,
+        password: str,
+        wait_for_human: bool,
+    ) -> dict[str, str]:
+        """One browser session: try the form, wait for a session, save it."""
+        assert self.settings is not None
         state_path = self.paths.storage_state_path(domain)
         profile_dir = self.paths.browser_profile_dir(domain)
         trace_path = self.paths.trace_path(f"ruclogin-{domain}")
