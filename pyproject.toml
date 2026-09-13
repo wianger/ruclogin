@@ -55,3 +55,8 @@ exclude = [
     "**/__pycache__",
     "**/*.py[cod]",
 ]
+
+# Run from the workspace root, against this package's own manifest:
+#   uv run deptry packages/ruclogin/src/ruclogin --config packages/ruclogin/pyproject.toml
+[tool.deptry]
+known_first_party = ["ruclogin"]
