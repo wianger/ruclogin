@@ -73,3 +73,5 @@ class LoginPaths:
         for path in [self.config_dir, self.log_dir, self.state_dir]:
             path.mkdir(parents=True, exist_ok=True)
         restrict_to_owner(self.state_dir)
+        # A trace of a sign-in has the password in it.
+        restrict_to_owner(self.log_dir)
