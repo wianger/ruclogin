@@ -24,26 +24,17 @@ def gen_semester_codes() -> str:
     return ",".join(codes)
 
 
-# The last digit of a code. Autumn was read off a real payload; the rest are
-# assumed, 3 and 4 both being the short summer term.
-SEASONS = {"1": "秋", "2": "春", "3": "夏", "4": "夏"}
+# The last digit of a code.
+SEASONS = {"1": "秋", "2": "春"}
 
 
-def selectable_codes(today: date | None = None) -> list[str]:
-    """The semesters whose courses are being selected at this time of year."""
+def selectable_code(today: date | None = None) -> str:
+    """The semester whose courses are being selected at this time of year."""
     today = today or date.today()
-    this_year = f"{today.year}-{today.year + 1}"
-    last_year = f"{today.year - 1}-{today.year}"
-    summer = [f"{last_year}-3", f"{last_year}-4"]
-    if today.month >= 11:
-        return [f"{this_year}-2"]
-    if today.month <= 3:
-        return [f"{last_year}-2"]
-    if today.month == 4:
-        return [f"{last_year}-2", *summer]
-    if today.month <= 7:
-        return [*summer, f"{this_year}-1"]
-    return [f"{this_year}-1"]
+    if 4 <= today.month <= 10:
+        return f"{today.year}-{today.year + 1}-1"
+    start = today.year if today.month > 10 else today.year - 1
+    return f"{start}-{start + 1}-2"
 
 
 def code2semester(code: str) -> str:
