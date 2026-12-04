@@ -175,7 +175,7 @@ def sign_in(
 ) -> None:
     """Everything `ruclogin login` does, for another CLI to offer as its own.
 
-    `ruccourse login` is this with `ruccourse`'s own login directory, so a
+    `rucourse login` is this with `rucourse`'s own login directory, so a
     user of that tool never has to know there is a second one.
     """
     if browser:

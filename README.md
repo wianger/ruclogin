@@ -1,7 +1,7 @@
 # ruclogin
 
 Sign in to the RUC single sign-on and keep the authenticated session around for
-other tools to use. Built for [`ruccourse`](https://pypi.org/project/ruccourse/),
+other tools to use. Built for [`rucourse`](https://pypi.org/project/rucourse/),
 usable on its own.
 
 ## Install
@@ -49,5 +49,5 @@ message = await check_cookies_async(cookies, "jw")
 ```
 
 The rest — how the sign-in decides when to submit and when to give up, and what
-`ruccourse` does with the session — is in the
+`rucourse` does with the session — is in the
 [workspace README](https://github.com/wianger/rucourse#readme).
