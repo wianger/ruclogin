@@ -6,7 +6,7 @@ academic system speaks in these codes.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 
 def gen_semester_codes() -> str:
@@ -24,15 +24,28 @@ def gen_semester_codes() -> str:
     return ",".join(codes)
 
 
-def semester2code(text: str = "2023-2024学年春季学期") -> str:
-    """Convert a semester label such as 2023-2024学年春季学期 to 2023-2024-1."""
-    year = text[:9]
-    semester = "春夏秋冬".index(text[11]) + 1
-    return f"{year}-{semester}"
+# The last digit of a code. Autumn was read off a real payload; the rest are
+# assumed, 3 and 4 both being the short summer term.
+SEASONS = {"1": "秋", "2": "春", "3": "夏", "4": "夏"}
 
 
-def code2semester(code: str = "2023-2024-1") -> str:
-    """Convert a semester code such as 2023-2024-1 to its display label."""
-    year = code[:9]
-    semester = int(code[10])
-    return f"{year}学年{'春夏秋冬'[semester - 1]}季学期"
+def selectable_codes(today: date | None = None) -> list[str]:
+    """The semesters whose courses are being selected at this time of year."""
+    today = today or date.today()
+    this_year = f"{today.year}-{today.year + 1}"
+    last_year = f"{today.year - 1}-{today.year}"
+    summer = [f"{last_year}-3", f"{last_year}-4"]
+    if today.month >= 11:
+        return [f"{this_year}-2"]
+    if today.month <= 3:
+        return [f"{last_year}-2"]
+    if today.month == 4:
+        return [f"{last_year}-2", *summer]
+    if today.month <= 7:
+        return [*summer, f"{this_year}-1"]
+    return [f"{this_year}-1"]
+
+
+def code2semester(code: str) -> str:
+    """Convert a semester code such as 2026-2027-1 to its display label."""
+    return f"{code[:9]}学年{SEASONS[code[10]]}季学期"
