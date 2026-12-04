@@ -738,10 +738,17 @@ class LoginSession:
         return None
 
     async def ensure_session(self, domain: str = "v") -> dict[str, str]:
-        """A usable session: the saved one, or a fresh sign-in."""
+        """A session the server accepts: the saved one, or a fresh sign-in."""
+        assert self.settings is not None
         saved = await self.saved_session(domain)
         if saved is not None:
-            return saved
+            check = await check_cookies_detailed(
+                saved, domain, timeout=self.settings.check_timeout_seconds
+            )
+            # An unreachable server has said nothing against the session, and
+            # could not be signed in to either.
+            if check.state is not SessionState.EXPIRED:
+                return saved
         return await self.interactive_login(domain=normalize_domain(domain))
 
     def reset(self) -> None:

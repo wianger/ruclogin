@@ -15,6 +15,7 @@ from rich.console import Console
 
 from ruclogin import gen_semester_codes
 from ruclogin.auth import (
+    CookieCheck,
     LoginSession,
     SessionState,
     check_cookies_detailed,
@@ -329,3 +330,33 @@ async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
         await session.interactive_login(
             username="u", password="p", wait_for_human=False
         )
+
+
+@pytest.mark.parametrize(
+    ("state", "signs_in"),
+    [
+        (SessionState.VALID, False),
+        (SessionState.UNREACHABLE, False),
+        (SessionState.EXPIRED, True),
+    ],
+)
+async def test_an_expired_session_is_never_handed_out(
+    state: SessionState,
+    signs_in: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def check(*_args: object, **_kwargs: object) -> CookieCheck:
+        return CookieCheck(state=state)
+
+    async def sign_in(*_args: object, **_kwargs: object) -> dict[str, str]:
+        return {"SESSION": "fresh", "token": "fresh"}
+
+    monkeypatch.setattr("ruclogin.auth.check_cookies_detailed", check)
+    monkeypatch.setattr(LoginSession, "interactive_login", sign_in)
+    paths = LoginPaths.create(tmp_path)
+    write_cookie_cache(paths, "jw", {"SESSION": "old", "token": "old"})
+
+    cookies = await LoginSession(paths=paths).ensure_session("jw")
+
+    assert cookies["SESSION"] == ("fresh" if signs_in else "old")
