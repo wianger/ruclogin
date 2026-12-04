@@ -50,4 +50,4 @@ message = await check_cookies_async(cookies, "jw")
 
 The rest — how the sign-in decides when to submit and when to give up, and what
 `ruccourse` does with the session — is in the
-[workspace README](https://github.com/wianger/rucource#readme).
+[workspace README](https://github.com/wianger/rucourse#readme).

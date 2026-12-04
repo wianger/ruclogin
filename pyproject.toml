@@ -34,8 +34,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/wianger/rucource"
-Repository = "https://github.com/wianger/rucource.git"
+Homepage = "https://github.com/wianger/rucourse"
+Repository = "https://github.com/wianger/rucourse.git"
 "Original project" = "https://github.com/panjd123/RUC-CourseSelectionTool"
 
 [project.scripts]
