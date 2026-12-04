@@ -468,8 +468,7 @@ class LoginSession:
     """Where the CLI's lines go. Kept so a caller with one Console for
     everything on screen can hand it over; `voice` is built from it."""
     voice: Voice | None = None
-    """Where everything said goes. Defaults to the console; a full-screen
-    app gives its own."""
+    """Where everything said goes. Defaults to the console."""
     _speaker: Voice = field(init=False)
 
     def __post_init__(self) -> None:

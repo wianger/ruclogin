@@ -1,9 +1,7 @@
 """How a sign-in talks to whoever is watching, without knowing what they watch.
 
-A `LoginSession` used to print to a Rich `Console`. That is right for the
-CLI and wrong for a full-screen app, which has a widget for the same lines.
 Everything the sign-in has to say goes through this, and the caller decides
-where it lands; the console-backed default keeps the CLI exactly as it was.
+where it lands; the default is a Rich console.
 """
 
 from __future__ import annotations

@@ -44,7 +44,7 @@ Playwright's bundled Chromium is used by default; `--browser chrome` or
 from ruclogin import LoginSession, check_cookies_async
 
 session = LoginSession()
-cookies = await session.ensure_session("jw")   # the saved session, or a fresh sign-in
+cookies = await session.ensure_session("jw")  # the saved session, or a fresh sign-in
 message = await check_cookies_async(cookies, "jw")
 ```
 
