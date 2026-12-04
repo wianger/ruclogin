@@ -368,33 +368,36 @@ class CookieCheck:
     """Who is signed in, when the state is VALID. Detail, never a signal."""
 
 
+# How the academic system says "not signed in": HTTP 200, and this in the body.
+JW_UNAUTHORISED = "security.httpstatu.401"
+
+
 async def check_cookies_detailed(
     cookies: dict[str, str],
     domain: str = "v",
     *,
     timeout: float = 15.0,
 ) -> CookieCheck:
+    """Whether the server still accepts a session.
+
+    EXPIRED only when the server says so. Anything else that is not an answer --
+    a timeout, a 502, a maintenance page -- is no verdict on the session.
+    """
     domain = normalize_domain(domain)
+    if not has_required_cookies(cookies, domain):
+        return CookieCheck(SessionState.EXPIRED)
     try:
-        message = await _check_cookies(cookies, domain, timeout=timeout)
-        return CookieCheck(
-            state=SessionState.VALID if message else SessionState.EXPIRED,
-            message=message,
-        )
-    except httpx.HTTPStatusError as exc:
-        # 401/403 is the server saying the session is no good; anything else
-        # (502, 504, a maintenance page) says nothing about the session.
-        unauthorized = exc.response.status_code in {401, 403}
-        return CookieCheck(
-            state=SessionState.EXPIRED if unauthorized else SessionState.UNREACHABLE
-        )
-    except httpx.HTTPError:
-        # Timeouts, connection resets, DNS failures: no verdict was reached.
-        return CookieCheck(state=SessionState.UNREACHABLE)
-    except Exception:
-        # A 200 the parser cannot make sense of -- the academic system answers
-        # a dead session with a body that has no data rows.
-        return CookieCheck(state=SessionState.EXPIRED)
+        response = await _ask_who_this_is(cookies, domain, timeout=timeout)
+        # The portal sends a stranger to its sign-on page.
+        if response.status_code in {401, 403} or response.is_redirect:
+            return CookieCheck(SessionState.EXPIRED)
+        response.raise_for_status()
+        body = cast(dict[str, Any], response.json())
+        if str(body.get("errorCode", "")).startswith(JW_UNAUTHORISED):
+            return CookieCheck(SessionState.EXPIRED)
+        return CookieCheck(SessionState.VALID, _describe(body, domain))
+    except (httpx.HTTPError, ValueError, AttributeError, LookupError):
+        return CookieCheck(SessionState.UNREACHABLE)
 
 
 async def check_cookies_async(
@@ -406,15 +409,9 @@ async def check_cookies_async(
     return (await check_cookies_detailed(cookies, domain, timeout=timeout)).message
 
 
-async def _check_cookies(
-    cookies: dict[str, str],
-    domain: str,
-    *,
-    timeout: float,
-) -> str | None:
-    """Ask the server who this session belongs to. Raises; the caller sorts it out."""
-    if domain != "v" and ("SESSION" not in cookies or "token" not in cookies):
-        return None
+async def _ask_who_this_is(
+    cookies: dict[str, str], domain: str, *, timeout: float
+) -> httpx.Response:
     # Cookies go on the client, not the request: httpx deprecated the per-request
     # form because its persistence rules were ambiguous.
     async with httpx.AsyncClient(
@@ -423,11 +420,8 @@ async def _check_cookies(
         cookies=cookies if domain == "v" else {"SESSION": cookies["SESSION"]},
     ) as client:
         if domain == "v":
-            response = await client.get(V_CHECK_URL)
-            response.raise_for_status()
-            role = response.json()["data"][-1]
-            return f"Signed in as {role['departmentname']} {role['username']}"
-        response = await client.post(
+            return await client.get(V_CHECK_URL)
+        return await client.post(
             JW_CHECK_URL,
             params={
                 "resourceCode": "XSMH0527",
@@ -443,20 +437,21 @@ async def _check_cookies(
             },
             json={"jczy013id": gen_semester_codes()},
         )
-        response.raise_for_status()
-        row = response.json()["data"][0]
-        template = (
-            "Signed in as {} {} -- {} credits over {} courses, "
-            "GPA {}, ranked {} in the major"
-        )
-        return template.format(
-            row["ndzy_name"],
-            row["xs_name"],
-            row["sdxf"],
-            row["countnum"],
-            row["pjxfjd"],
-            row["pm"],
-        )
+
+
+def _describe(body: Mapping[str, Any], domain: str) -> str:
+    """Who is signed in. A new student has no grades, and so no row to read."""
+    rows = cast(list[dict[str, Any]], body.get("data") or [])
+    if not rows:
+        return "Signed in"
+    if domain == "v":
+        return f"Signed in as {rows[-1]['departmentname']} {rows[-1]['username']}"
+    row = rows[0]
+    return (
+        f"Signed in as {row['ndzy_name']} {row['xs_name']} -- {row['sdxf']} credits "
+        f"over {row['countnum']} courses, GPA {row['pjxfjd']}, ranked {row['pm']} in "
+        "the major"
+    )
 
 
 @dataclass(slots=True)

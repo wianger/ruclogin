@@ -117,32 +117,40 @@ async def test_cookie_check_calls_a_timeout_unreachable(
     assert check.state is SessionState.UNREACHABLE
 
 
-async def test_cookie_check_calls_a_server_error_unreachable(
+@pytest.mark.parametrize(
+    ("domain", "response", "state"),
+    [
+        # As observed on 2026-12-05, with cookies that were never valid.
+        (
+            "jw",
+            httpx.Response(
+                200, json={"data": None, "errorCode": "security.httpstatu.401.1006"}
+            ),
+            SessionState.EXPIRED,
+        ),
+        (
+            "v",
+            httpx.Response(302, headers={"Location": "https://v.ruc.edu.cn/sso/login"}),
+            SessionState.EXPIRED,
+        ),
+        ("jw", httpx.Response(403), SessionState.EXPIRED),
+        # No grades yet: a new student, not a dead session.
+        ("jw", httpx.Response(200, json={"data": []}), SessionState.VALID),
+        # The server is there, and has said nothing about the session.
+        ("jw", httpx.Response(502), SessionState.UNREACHABLE),
+        ("jw", httpx.Response(200, text="<html>维护中"), SessionState.UNREACHABLE),
+        ("v", httpx.Response(200, text="<html>维护中"), SessionState.UNREACHABLE),
+    ],
+)
+async def test_a_session_is_expired_only_when_the_server_says_so(
+    domain: str,
+    response: httpx.Response,
+    state: SessionState,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _stub_transport(monkeypatch, lambda _request: httpx.Response(502))
-    check = await check_cookies_detailed(_JW_COOKIES, "jw")
-    assert check.state is SessionState.UNREACHABLE
-
-
-async def test_cookie_check_calls_a_rejected_session_expired(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _stub_transport(monkeypatch, lambda _request: httpx.Response(403))
-    check = await check_cookies_detailed(_JW_COOKIES, "jw")
-    assert check.state is SessionState.EXPIRED
-
-
-async def test_cookie_check_calls_an_empty_body_expired(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A 200 with no rows is how the academic system answers a dead session."""
-    _stub_transport(
-        monkeypatch,
-        lambda _request: httpx.Response(200, json={"data": []}),
-    )
-    check = await check_cookies_detailed(_JW_COOKIES, "jw")
-    assert check.state is SessionState.EXPIRED
+    _stub_transport(monkeypatch, lambda _request: response)
+    cookies = {**_JW_COOKIES, "access_token": "t"}
+    assert (await check_cookies_detailed(cookies, domain)).state is state
 
 
 async def test_cookie_check_without_cookies_never_hits_the_network() -> None:
