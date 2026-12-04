@@ -34,8 +34,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/wianger/rucourse"
-Repository = "https://github.com/wianger/rucourse.git"
+Homepage = "https://github.com/wianger/ruclogin"
+Repository = "https://github.com/wianger/ruclogin.git"
 "Original project" = "https://github.com/panjd123/RUC-CourseSelectionTool"
 
 [project.scripts]
@@ -56,7 +56,66 @@ exclude = [
     "**/*.py[cod]",
 ]
 
-# Run from the workspace root, against this package's own manifest:
-#   uv run deptry packages/ruclogin/src/ruclogin --config packages/ruclogin/pyproject.toml
 [tool.deptry]
 known_first_party = ["ruclogin"]
+
+[dependency-groups]
+dev = [
+    "deptry>=0.24,<1",
+    "pytest>=9.0.3,<10",
+    "pytest-asyncio>=1.1,<2",
+    "pytest-httpx>=0.35,<1",
+    "ruff>=0.12,<1",
+    "pyright>=1.1,<2",
+    "pip-audit>=2.9,<3",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "A",
+    "ARG",
+    "ASYNC",
+    "B",
+    "C4",
+    "E",
+    "F",
+    "I",
+    "N",
+    "PERF",
+    "PL",
+    "PT",
+    "RET",
+    "RUF",
+    "SIM",
+    "UP",
+    "W",
+]
+ignore = [
+    "ASYNC109",
+    "N801",
+    "PLC0415",
+    "PLR0912",
+    "PLR0915",
+    "PLR0913",
+    "PLR0917",
+    "PLR2004",
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.pyright]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "strict"
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

@@ -1,0 +1,331 @@
+import asyncio
+import stat
+import sys
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager, nullcontext
+from datetime import datetime
+from io import StringIO
+from pathlib import Path
+from typing import Any, cast
+
+import httpx
+import pytest
+from playwright.async_api import Error as PlaywrightError
+from rich.console import Console
+
+from ruclogin import gen_semester_codes
+from ruclogin.auth import (
+    LoginSession,
+    SessionState,
+    check_cookies_detailed,
+    has_required_cookies,
+    parse_set_cookie_headers,
+    write_cookie_cache,
+)
+from ruclogin.paths import LoginPaths, normalize_domain
+from ruclogin.settings import LoginSettings, write_settings
+
+
+def test_semester_codes_reach_the_coming_academic_year() -> None:
+    """Next year's courses are selected this summer, so its codes must be listed."""
+    year = datetime.now().year
+    codes = gen_semester_codes().split(",")
+    assert f"{year}-{year + 1}-1" in codes
+    assert f"{year - 1}-{year}-1" in codes
+
+
+def test_normalize_domain() -> None:
+    assert normalize_domain("jw.ruc.edu.cn") == "jw"
+    assert normalize_domain("v") == "v"
+
+
+def test_browser_setting_normalizes_supported_channels() -> None:
+    assert LoginSettings(browser="chromium").browser == "chromium"
+    assert LoginSettings(browser="chrome").browser == "chrome"
+    assert LoginSettings(browser="edge").browser == "msedge"
+
+
+def test_required_cookies() -> None:
+    assert has_required_cookies({"SESSION": "s", "token": "t"}, "jw")
+    assert not has_required_cookies({"SESSION": "s"}, "jw")
+    assert has_required_cookies({"access_token": "t"}, "v")
+
+
+def test_parse_set_cookie_headers() -> None:
+    cookies = parse_set_cookie_headers(
+        [
+            "SESSION=abc; Path=/; HttpOnly",
+            "token=def; Path=/; Secure",
+        ]
+    )
+    assert cookies == {"SESSION": "abc", "token": "def"}
+
+
+# os.chmod on Windows only toggles the read-only bit, so the POSIX mode says
+# nothing there. Access control on that platform is the ACL's job.
+posix_only = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX permission bits are meaningless on Windows"
+)
+
+
+_JW_ROW = {
+    "ndzy_name": "major",
+    "xs_name": "student",
+    "sdxf": 12,
+    "countnum": 4,
+    "pjxfjd": 3.9,
+    "pm": 1,
+}
+_JW_COOKIES = {"SESSION": "s", "token": "t"}
+
+
+def _stub_transport(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    real_client = httpx.AsyncClient
+
+    def factory(**kwargs: object) -> httpx.AsyncClient:
+        kwargs["transport"] = httpx.MockTransport(handler)  # pyright: ignore[reportArgumentType]
+        return real_client(**kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(httpx, "AsyncClient", factory)
+
+
+async def test_cookie_check_reports_a_valid_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_transport(
+        monkeypatch,
+        lambda _request: httpx.Response(200, json={"data": [_JW_ROW]}),
+    )
+    check = await check_cookies_detailed(_JW_COOKIES, "jw")
+    assert check.state is SessionState.VALID
+
+
+async def test_cookie_check_calls_a_timeout_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bug this guards: a timed-out check used to read as an expired session."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    _stub_transport(monkeypatch, handler)
+    check = await check_cookies_detailed(_JW_COOKIES, "jw")
+    assert check.state is SessionState.UNREACHABLE
+
+
+async def test_cookie_check_calls_a_server_error_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_transport(monkeypatch, lambda _request: httpx.Response(502))
+    check = await check_cookies_detailed(_JW_COOKIES, "jw")
+    assert check.state is SessionState.UNREACHABLE
+
+
+async def test_cookie_check_calls_a_rejected_session_expired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_transport(monkeypatch, lambda _request: httpx.Response(403))
+    check = await check_cookies_detailed(_JW_COOKIES, "jw")
+    assert check.state is SessionState.EXPIRED
+
+
+async def test_cookie_check_calls_an_empty_body_expired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 200 with no rows is how the academic system answers a dead session."""
+    _stub_transport(
+        monkeypatch,
+        lambda _request: httpx.Response(200, json={"data": []}),
+    )
+    check = await check_cookies_detailed(_JW_COOKIES, "jw")
+    assert check.state is SessionState.EXPIRED
+
+
+async def test_cookie_check_without_cookies_never_hits_the_network() -> None:
+    check = await check_cookies_detailed({}, "jw")
+    assert check.state is SessionState.EXPIRED
+
+
+@posix_only
+def test_session_files_are_owner_only(tmp_path: Path) -> None:
+    """A saved SESSION/token pair is as good as the account itself."""
+    paths = LoginPaths.create(tmp_path)
+    write_cookie_cache(paths, "jw", {"SESSION": "s", "token": "t"})
+    mode = stat.S_IMODE(paths.cookie_cache_path("jw").stat().st_mode)
+    assert mode & 0o077 == 0
+    assert stat.S_IMODE(paths.state_dir.stat().st_mode) & 0o077 == 0
+    assert stat.S_IMODE(paths.log_dir.stat().st_mode) & 0o077 == 0
+
+
+@posix_only
+def test_written_config_is_owner_only(tmp_path: Path) -> None:
+    paths = LoginPaths.create(tmp_path)
+    write_settings(LoginSettings(username="u"), paths)
+    assert stat.S_IMODE(paths.config_file.stat().st_mode) & 0o077 == 0
+
+
+def _session_with_credentials(tmp_path: Path) -> LoginSession:
+    paths = LoginPaths.create(tmp_path)
+    write_settings(LoginSettings(username="2021201212"), paths)
+    return LoginSession(paths=paths, console=Console(file=StringIO()))
+
+
+def _record_attempts(
+    monkeypatch: pytest.MonkeyPatch, outcomes: list[dict[str, str] | Exception]
+) -> list[tuple[bool | None, bool]]:
+    attempts: list[tuple[bool | None, bool]] = []
+
+    async def fake_sign_in_once(
+        _self: LoginSession,
+        _domain: str,
+        *,
+        headless: bool | None,
+        wait_for_human: bool,
+        **_kw: object,
+    ) -> dict[str, str]:
+        attempts.append((headless, wait_for_human))
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(LoginSession, "_sign_in_once", fake_sign_in_once)
+    return attempts
+
+
+async def test_with_credentials_the_automatic_attempt_is_headless(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody needs to watch a form fill itself in, and nothing should pop up
+    in the middle of a run."""
+    session = _session_with_credentials(tmp_path)
+    attempts = _record_attempts(monkeypatch, [{"SESSION": "s"}])
+
+    cookies = await session.interactive_login(password="secret")
+
+    assert cookies == {"SESSION": "s"}
+    assert attempts == [(True, False)]
+
+
+async def test_a_window_opens_only_when_the_quiet_attempt_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session_with_credentials(tmp_path)
+    attempts = _record_attempts(
+        monkeypatch, [TimeoutError("captcha unread"), {"SESSION": "s"}]
+    )
+
+    await session.interactive_login(password="secret")
+
+    # Headless and alone first; then the configured window, for a person.
+    assert attempts == [(True, False), (None, True)]
+
+
+async def test_mid_run_there_is_no_window_to_fall_back_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session_with_credentials(tmp_path)
+    attempts = _record_attempts(monkeypatch, [TimeoutError("captcha unread")])
+
+    with pytest.raises(TimeoutError):
+        await session.interactive_login(password="secret", wait_for_human=False)
+
+    assert attempts == [(True, False)]
+
+
+async def test_without_credentials_the_window_opens_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There is nothing to submit, so a headless browser could only wait."""
+    session = LoginSession(
+        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+    )
+    attempts = _record_attempts(monkeypatch, [{"SESSION": "s"}])
+
+    await session.interactive_login()
+
+    assert attempts == [(None, True)]
+
+
+class _FakeContext:
+    """A browser context whose cookie jar fills in after a few polls."""
+
+    def __init__(self, *, after: int, closed: bool = False) -> None:
+        self.after = after
+        self.closed = closed
+        self.polls = 0
+        self.saved_to: list[str] = []
+
+    async def cookies(self, _urls: list[str]) -> list[dict[str, str]]:
+        from playwright.async_api import Error as PlaywrightError
+
+        self.polls += 1
+        if self.closed:
+            raise PlaywrightError("Target page, context or browser has been closed")
+        if self.polls < self.after:
+            return []
+        return [{"name": "SESSION", "value": "s"}, {"name": "token", "value": "t"}]
+
+    async def storage_state(self, *, path: str) -> None:
+        await asyncio.to_thread(Path(path).write_text, "{}", encoding="utf-8")
+        self.saved_to.append(path)
+
+
+async def test_the_session_poll_saves_the_moment_the_cookies_appear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No Enter to press: anything the user has to do twice is a step worth
+    deleting."""
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+    session = LoginSession(
+        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+    )
+    context = _FakeContext(after=3)
+
+    cookies = await session._await_session(  # pyright: ignore[reportPrivateUsage]
+        cast(Any, context), {}, domain="jw", seconds=60
+    )
+
+    assert cookies == {"SESSION": "s", "token": "t"}
+    assert context.polls == 3
+    assert context.saved_to == [str(session.paths.storage_state_path("jw"))]
+
+
+async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> None:
+    from ruclogin.auth import _BrowserClosedError  # pyright: ignore[reportPrivateUsage]
+
+    session = LoginSession(
+        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+    )
+
+    with pytest.raises(_BrowserClosedError):
+        await session._await_session(  # pyright: ignore[reportPrivateUsage]
+            cast(Any, _FakeContext(after=1, closed=True)), {}, domain="jw", seconds=60
+        )
+
+
+async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Playwright's own error used to escape, and ended a run in silence."""
+
+    @asynccontextmanager
+    async def offline(*_args: object, **_kwargs: object) -> AsyncGenerator[None]:
+        raise PlaywrightError("net::ERR_INTERNET_DISCONNECTED\nCall log: ...")
+        yield
+
+    monkeypatch.setattr("ruclogin.auth.async_playwright", nullcontext)
+    monkeypatch.setattr(LoginSession, "_browser", offline)
+    session = LoginSession(paths=LoginPaths.create(tmp_path))
+
+    with pytest.raises(RuntimeError, match="ERR_INTERNET_DISCONNECTED"):
+        await session.interactive_login(
+            username="u", password="p", wait_for_human=False
+        )

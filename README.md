@@ -1,19 +1,20 @@
 # ruclogin
 
 Sign in to the RUC single sign-on and keep the authenticated session around for
-other tools to use. Built for [`rucourse`](https://pypi.org/project/rucourse/),
-usable on its own.
+other tools to use: the academic system (`jw`) and the portal (`v`).
 
 ## Install
 
-Needs Python 3.12 or newer. Install [uv](https://docs.astral.sh/uv/), then:
+Needs Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and access to this
+private repository. As a command, or in another project:
 
 ```bash
-uv tool install ruclogin
+uv tool install git+https://github.com/wianger/ruclogin
+uv add git+https://github.com/wianger/ruclogin
 playwright install chromium
 ```
 
-Or `pip install ruclogin` into an existing environment.
+Do not install `ruclogin` from PyPI: that is another project.
 
 ## Usage
 
@@ -48,6 +49,5 @@ cookies = await session.ensure_session("jw")  # the saved session, or a fresh si
 message = await check_cookies_async(cookies, "jw")
 ```
 
-The rest — how the sign-in decides when to submit and when to give up, and what
-`rucourse` does with the session — is in the
-[workspace README](https://github.com/wianger/rucourse#readme).
+How the sign-in decides when to submit and when to give up is in
+[ADR-0001](docs/adr/0001-read-the-captcha.md).

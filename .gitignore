@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.pyright/
+.coverage
+.coverage.*
+htmlcov/
+
+# Build artifacts
+build/
+dist/
+
+# Runtime state. Never commit these: a saved session grants full access to the
+# academic account, and a captured payload identifies the student.
+local-state/
+state/
+logs/
+*.log
+config.toml
+courses.json
+headers.json
+# Playwright traces contain screenshots of a signed-in session.
+*.zip
