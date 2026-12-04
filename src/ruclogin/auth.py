@@ -166,6 +166,8 @@ MAX_REFRESHES = 20
 # Long enough for cookies to settle after an automatic sign-in, and no longer.
 # Nothing waits for a person on this path -- see `wait_for_human`.
 SETTLE_SECONDS = 8.0
+# What an attempt with nobody to finish it may take in all.
+AUTOMATIC_SIGN_IN_SECONDS = 60.0
 
 
 async def _read_a_code(page: Page, reader: CaptchaReader) -> str | None:
@@ -505,14 +507,22 @@ class LoginSession:
         # earns the quiet attempt first.
         if username and password and headless is not False:
             try:
-                return await self._sign_in_once(
-                    domain,
-                    trace=trace,
-                    headless=True,
-                    username=username,
-                    password=password,
-                    wait_for_human=False,
-                )
+                limit = asyncio.timeout(AUTOMATIC_SIGN_IN_SECONDS)
+                try:
+                    async with limit:
+                        return await self._sign_in_once(
+                            domain,
+                            trace=trace,
+                            headless=True,
+                            username=username,
+                            password=password,
+                            wait_for_human=False,
+                        )
+                except TimeoutError:
+                    if not limit.expired():
+                        raise
+                    msg = f"gave up after {AUTOMATIC_SIGN_IN_SECONDS:.0f} seconds"
+                    raise TimeoutError(msg) from None
             except (TimeoutError, RuntimeError) as exc:
                 if not wait_for_human:
                     raise

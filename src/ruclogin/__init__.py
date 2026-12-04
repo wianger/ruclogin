@@ -1,4 +1,5 @@
 from .auth import (
+    AUTOMATIC_SIGN_IN_SECONDS,
     CookieCheck,
     LoginSession,
     SessionState,
@@ -10,6 +11,7 @@ from .semesters import gen_semester_codes
 from .voice import ConsoleVoice, Status, Voice
 
 __all__ = [
+    "AUTOMATIC_SIGN_IN_SECONDS",
     "ConsoleVoice",
     "CookieCheck",
     "LoginSession",

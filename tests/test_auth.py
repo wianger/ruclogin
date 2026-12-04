@@ -368,3 +368,19 @@ async def test_an_expired_session_is_never_handed_out(
     cookies = await LoginSession(paths=paths).ensure_session("jw")
 
     assert cookies["SESSION"] == ("fresh" if signs_in else "old")
+
+
+async def test_an_automatic_sign_in_that_hangs_is_given_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def hang(*_args: object, **_kwargs: object) -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.01)
+    monkeypatch.setattr(LoginSession, "_sign_in_once", hang)
+    session = LoginSession(paths=LoginPaths.create(tmp_path))
+
+    with pytest.raises(TimeoutError, match="gave up"):
+        await session.interactive_login(
+            username="u", password="p", wait_for_human=False
+        )
