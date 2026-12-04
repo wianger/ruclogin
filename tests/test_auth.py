@@ -384,3 +384,11 @@ async def test_an_automatic_sign_in_that_hangs_is_given_up(
         await session.interactive_login(
             username="u", password="p", wait_for_human=False
         )
+
+
+async def test_with_nobody_there_and_no_credentials_it_says_so_at_once(
+    tmp_path: Path,
+) -> None:
+    session = LoginSession(paths=LoginPaths.create(tmp_path))
+    with pytest.raises(RuntimeError, match="ruclogin credentials"):
+        await session.ensure_session("jw", wait_for_human=False)

@@ -503,6 +503,9 @@ class LoginSession:
         username = username or self.settings.username
         if not password:
             _, password = get_username_and_password(self.paths, self.settings)
+        if not wait_for_human and not (username and password):
+            msg = "no credentials saved; run `ruclogin credentials`"
+            raise RuntimeError(msg)
         # `headless=False` is an explicit request for a window; anything else
         # earns the quiet attempt first.
         if username and password and headless is not False:
@@ -742,8 +745,14 @@ class LoginSession:
                 return cookies
         return None
 
-    async def ensure_session(self, domain: str = "v") -> dict[str, str]:
-        """A session the server accepts: the saved one, or a fresh sign-in."""
+    async def ensure_session(
+        self, domain: str = "v", *, wait_for_human: bool = True
+    ) -> dict[str, str]:
+        """A session the server accepts: the saved one, or a fresh sign-in.
+
+        Pass ``wait_for_human=False`` where nobody is at the computer: a sign-in
+        that cannot finish on its own then raises instead of opening a window.
+        """
         assert self.settings is not None
         saved = await self.saved_session(domain)
         if saved is not None:
@@ -754,7 +763,9 @@ class LoginSession:
             # could not be signed in to either.
             if check.state is not SessionState.EXPIRED:
                 return saved
-        return await self.interactive_login(domain=normalize_domain(domain))
+        return await self.interactive_login(
+            domain=normalize_domain(domain), wait_for_human=wait_for_human
+        )
 
     def reset(self) -> None:
         for domain in ["v", "jw"]:

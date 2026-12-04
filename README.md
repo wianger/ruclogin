@@ -42,11 +42,14 @@ Playwright's bundled Chromium is used by default; `--browser chrome` or
 ## Library
 
 ```python
-from ruclogin import LoginSession, check_cookies_async
+from ruclogin import LoginSession
 
 session = LoginSession()
-cookies = await session.ensure_session("jw")  # the saved session, or a fresh sign-in
-message = await check_cookies_async(cookies, "jw")
+# The saved session if the server still accepts it, or a fresh sign-in.
+cookies = await session.ensure_session("jw")
+# Where nobody is at the computer: raises TimeoutError or RuntimeError instead of
+# opening a browser window and waiting for somebody.
+cookies = await session.ensure_session("v", wait_for_human=False)
 ```
 
 How the sign-in decides when to submit and when to give up is in
