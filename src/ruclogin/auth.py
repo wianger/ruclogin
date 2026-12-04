@@ -607,6 +607,11 @@ class LoginSession:
                         "browser close itself once you are signed in."
                     )
                     raise RuntimeError(msg) from None
+            except PlaywrightError as exc:
+                # The network or the browser, not a bug: callers expect a
+                # sign-in that did not finish to be one of these.
+                msg = f"The sign-on page did not open ({exc.message.splitlines()[0]})"
+                raise RuntimeError(msg) from exc
         return cookies
 
     @asynccontextmanager
