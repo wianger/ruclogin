@@ -60,16 +60,7 @@ def write_settings(settings: LoginSettings, paths: LoginPaths | None = None) -> 
     data = settings.model_dump()
     if not data.get("password"):
         data.pop("password", None)
-    with paths.config_file.open("wb") as file:
-        tomli_w.dump({"login": data}, file)
-    # May hold a plaintext password when no keyring is available.
+    # Owner-only before the password goes in, not after.
+    paths.config_file.touch(mode=0o600)
     restrict_to_owner(paths.config_file)
-
-
-def migrate_settings(paths: LoginPaths | None = None) -> bool:
-    paths = paths or LoginPaths.create()
-    paths.ensure()
-    if paths.config_file.exists():
-        return False
-    write_settings(LoginSettings(), paths)
-    return True
+    paths.config_file.write_text(tomli_w.dumps({"login": data}), encoding="utf-8")

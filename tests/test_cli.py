@@ -23,15 +23,6 @@ def test_paths_command_lists_every_file_it_owns(tmp_path: Path) -> None:
         assert expected in result.output
 
 
-def test_migrate_writes_a_config_once(tmp_path: Path) -> None:
-    runner = CliRunner()
-    first = runner.invoke(app, ["migrate", *_args(tmp_path)])
-    second = runner.invoke(app, ["migrate", *_args(tmp_path)])
-    assert first.exit_code == 0
-    assert "Config written" in first.output
-    assert "already exists" in second.output
-
-
 def test_check_without_a_session_exits_nonzero(tmp_path: Path) -> None:
     """It must say what to do, not open a browser to fix it by itself."""
     result = CliRunner().invoke(app, ["check", *_args(tmp_path)])
@@ -194,48 +185,3 @@ def test_login_takes_no_for_an_answer(
 
     assert result.exit_code == 0
     assert called == []
-
-
-def test_a_missing_keyring_does_not_take_the_sign_in_down_with_it(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """There is no keyring on WSL or on a bare server, and it used to abort.
-
-    Worse than aborting: it threw away the password that had just been typed
-    and stopped the sign-in, when the browser behind the prompt would have
-    worked perfectly well.
-    """
-    attempts: list[bool] = []
-
-    def refuse_without_a_keyring(
-        _name: str,
-        _password: str,
-        *,
-        allow_plaintext_fallback: bool = False,
-        **_kwargs: object,
-    ) -> None:
-        attempts.append(allow_plaintext_fallback)
-        if not allow_plaintext_fallback:
-            msg = "The system keyring is unavailable"
-            raise RuntimeError(msg)
-
-    monkeypatch.setattr(
-        cli_module, "update_username_and_password", refuse_without_a_keyring
-    )
-    monkeypatch.setattr(cli_module, "get_username_and_password", _no_credentials)
-    monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
-    monkeypatch.setattr(cli_module, "_login", _no_browser)
-
-    # Student number, password, then "no" to the config-file offer.
-    result = CliRunner().invoke(
-        app,
-        ["login", "--config-dir", str(tmp_path)],
-        input="2021201212\nhunter2\nn\n",
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "keyring" in result.output
-    # Asked once, refused, and did not quietly write it anywhere.
-    assert attempts == [False]
-    assert "Traceback" not in result.output

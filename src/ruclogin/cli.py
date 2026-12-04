@@ -23,7 +23,7 @@ from .credentials import (
     update_username_and_password,
 )
 from .paths import LoginPaths
-from .settings import load_settings, migrate_settings, write_settings
+from .settings import load_settings, write_settings
 
 # Set these to store credentials without a terminal to type them at.
 USERNAME_VARIABLE = "RUCLOGIN_USERNAME"
@@ -62,7 +62,7 @@ def _show_paths(paths: LoginPaths) -> None:
     console.print(table)
 
 
-def _offer_to_store_credentials(paths: LoginPaths, *, allow_plaintext: bool) -> None:
+def _offer_to_store_credentials(paths: LoginPaths) -> None:
     """Ask for credentials once, if there are none and someone is there to ask.
 
     Signing in needs them, and a first run should not be a scavenger hunt for a
@@ -86,37 +86,7 @@ def _offer_to_store_credentials(paths: LoginPaths, *, allow_plaintext: bool) -> 
     secret = typer.prompt("Password", hide_input=True, default="", show_default=False)
     if not secret:
         return
-    try:
-        update_username_and_password(
-            name,
-            secret,
-            allow_plaintext_fallback=allow_plaintext,
-            paths=paths,
-        )
-    except RuntimeError:
-        # No keyring -- common on WSL and on a bare server. Offering the choice
-        # here spends the password that was just typed; aborting throws it away
-        # and, worse, takes the whole sign-in down with it, when the browser
-        # sitting behind this prompt would have worked fine.
-        console.print(
-            "[yellow]No system keyring available to store the password in."
-            "[/yellow]\n"
-            f"[dim]It can go in {paths.config_file} instead, readable only by "
-            "you (mode 600). Anyone who can read that file, or a backup of it, "
-            "can read the password.[/dim]"
-        )
-        if not typer.confirm("Store it in the config file?", default=False):
-            console.print(
-                "[dim]Not stored. Signing in at the browser instead; automatic "
-                "sign-in will stay unavailable until a password is saved.[/dim]"
-            )
-            return
-        update_username_and_password(
-            name,
-            secret,
-            allow_plaintext_fallback=True,
-            paths=paths,
-        )
+    update_username_and_password(name, secret, paths=paths)
 
 
 @app.command()
@@ -133,19 +103,12 @@ def login(
     ] = None,
     password: Annotated[
         str | None,
-        typer.Option("--password", help="Save this password to the system keyring."),
+        typer.Option("--password", help="Save this password before signing in."),
     ] = None,
     browser: Annotated[
         str | None,
         typer.Option("--browser", help="chromium (bundled), chrome or msedge."),
     ] = None,
-    allow_plaintext_password: Annotated[
-        bool,
-        typer.Option(
-            "--allow-plaintext-password",
-            help="Fall back to the config file when no keyring is available.",
-        ),
-    ] = False,
     config_dir: Annotated[
         Path | None,
         typer.Option("--config-dir", help="Use a self-contained state directory."),
@@ -159,7 +122,6 @@ def login(
         username=username,
         password=password,
         browser=browser,
-        allow_plaintext_password=allow_plaintext_password,
     )
 
 
@@ -171,7 +133,6 @@ def sign_in(
     username: str | None = None,
     password: str | None = None,
     browser: str | None = None,
-    allow_plaintext_password: bool = False,
 ) -> None:
     """Everything `ruclogin login` does, for another CLI to offer as its own.
 
@@ -185,11 +146,10 @@ def sign_in(
         update_username_and_password(
             username=username or "",
             password=password or "",
-            allow_plaintext_fallback=allow_plaintext_password,
             paths=paths,
         )
     paths.ensure()
-    _offer_to_store_credentials(paths, allow_plaintext=allow_plaintext_password)
+    _offer_to_store_credentials(paths)
     asyncio.run(_login(paths, domain=domain, trace=trace))
 
 
@@ -199,13 +159,6 @@ def credentials(
         str | None,
         typer.Option("--username", help="Student number. Prompted for if omitted."),
     ] = None,
-    allow_plaintext_password: Annotated[
-        bool,
-        typer.Option(
-            "--allow-plaintext-password",
-            help="Store the password in the config file when no keyring exists.",
-        ),
-    ] = False,
     config_dir: Annotated[
         Path | None,
         typer.Option("--config-dir", help="Use a self-contained state directory."),
@@ -214,9 +167,8 @@ def credentials(
     """Store the username and password that automatic sign-in uses.
 
     Without these, signing in is always a person at a browser -- which is fine
-    until a session expires in the middle of an unattended run. The password
-    goes to the system keyring; it is only ever written to the config file if
-    you ask for that explicitly.
+    until a session expires in the middle of an unattended run. They are kept in
+    the config file, which only you can read.
     """
     paths = LoginPaths.create(config_dir)
     paths.ensure()
@@ -238,7 +190,6 @@ def credentials(
     update_username_and_password(
         name,
         password,
-        allow_plaintext_fallback=allow_plaintext_password,
         paths=paths,
     )
     console.print(f"Saved credentials for [bold]{name}[/bold].")
@@ -257,18 +208,6 @@ def paths(
 ) -> None:
     """Show where the session state and config live."""
     _show_paths(LoginPaths.create(config_dir))
-
-
-@app.command()
-def migrate(
-    config_dir: Annotated[
-        Path | None,
-        typer.Option("--config-dir", help="Use a self-contained state directory."),
-    ] = None,
-) -> None:
-    """Write a config file with the current (default) values."""
-    changed = migrate_settings(LoginPaths.create(config_dir))
-    console.print("Config written." if changed else "Config already exists.")
 
 
 @app.command()

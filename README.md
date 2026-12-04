@@ -32,9 +32,9 @@ the same wrong password twice. When that cannot get there — an unreadable
 captcha, a second factor — a browser window opens for you to finish in; the
 session is saved the moment it becomes valid and the browser closes itself.
 
-The password goes to your system keyring, never to the config file, unless you
-pass `--allow-plaintext-password`. Where there is no terminal to type into,
-`RUCLOGIN_USERNAME` and `RUCLOGIN_PASSWORD` are read from the environment.
+The student number and password are kept in the config file, which only you can
+read. Where there is no terminal to type into, `ruclogin credentials` reads them
+from `RUCLOGIN_USERNAME` and `RUCLOGIN_PASSWORD`.
 
 Playwright's bundled Chromium is used by default; `--browser chrome` or
 `--browser msedge` uses a system install when one is there.
