@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import tempfile
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
@@ -32,7 +33,7 @@ from .captcha import (
     decode_image_source,
 )
 from .credentials import get_username_and_password
-from .paths import LoginPaths, normalize_domain, restrict_to_owner
+from .paths import LoginPaths, normalize_domain
 from .semesters import gen_semester_codes
 from .settings import LoginSettings, load_settings
 from .voice import ConsoleVoice, Voice
@@ -83,8 +84,13 @@ def parse_set_cookie_headers(headers: Sequence[str]) -> dict[str, str]:
 def _load_json(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
-    with path.open("r", encoding="utf-8") as file:
-        data = cast(object, json.load(file))
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            data = cast(object, json.load(file))
+    except (ValueError, UnicodeDecodeError):
+        # Unreadable is as good as absent: signing in again writes a new one.
+        LOGGER.warning("%s 已损坏，当作没有保存", path)
+        return {}
     return cast(dict[str, Any], data) if isinstance(data, dict) else {}
 
 
@@ -108,14 +114,30 @@ def load_storage_cookies(paths: LoginPaths, domain: str) -> dict[str, str]:
     )
 
 
+def _write_private(path: Path, data: object) -> None:
+    """Write JSON only the owner can read, renamed into place so another tool
+    never reads half of it."""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    scratch = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(data, file, indent=2, sort_keys=True)
+        for attempt in range(5):
+            try:
+                scratch.replace(path)
+                break
+            except PermissionError:
+                # Windows refuses while another process has the file open.
+                if attempt == 4:
+                    raise
+                time.sleep(0.1)
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
 def write_cookie_cache(paths: LoginPaths, domain: str, cookies: dict[str, str]) -> None:
     paths.ensure()
-    path = paths.cookie_cache_path(domain)
-    # Renamed into place, so another tool never reads half of it.
-    scratch = path.with_suffix(f".{os.getpid()}")
-    scratch.touch(mode=0o600)
-    scratch.write_text(json.dumps(cookies, indent=2, sort_keys=True), encoding="utf-8")
-    scratch.replace(path)
+    _write_private(paths.cookie_cache_path(domain), cookies)
 
 
 def has_required_cookies(cookies: Mapping[str, str], domain: str) -> bool:
@@ -738,9 +760,10 @@ class LoginSession:
     async def _save(
         self, context: BrowserContext, domain: str, cookies: dict[str, str]
     ) -> None:
-        state_path = self.paths.storage_state_path(domain)
-        await context.storage_state(path=str(state_path))
-        restrict_to_owner(state_path)
+        self.paths.ensure()
+        _write_private(
+            self.paths.storage_state_path(domain), await context.storage_state()
+        )
         write_cookie_cache(self.paths, domain, cookies)
 
     async def _recover_cookies_from_closed_browser(

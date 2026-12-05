@@ -273,7 +273,7 @@ class _FakeContext:
         self.after = after
         self.closed = closed
         self.polls = 0
-        self.saved_to: list[str] = []
+        self.saved = 0
 
     async def cookies(self, _urls: list[str]) -> list[dict[str, str]]:
         from playwright.async_api import Error as PlaywrightError
@@ -285,9 +285,9 @@ class _FakeContext:
             return []
         return [{"name": "SESSION", "value": "s"}, {"name": "token", "value": "t"}]
 
-    async def storage_state(self, *, path: str) -> None:
-        await asyncio.to_thread(Path(path).write_text, "{}", encoding="utf-8")
-        self.saved_to.append(path)
+    async def storage_state(self) -> dict[str, object]:
+        self.saved += 1
+        return {}
 
 
 async def test_the_session_poll_saves_the_moment_the_cookies_appear(
@@ -311,7 +311,8 @@ async def test_the_session_poll_saves_the_moment_the_cookies_appear(
 
     assert cookies == {"SESSION": "s", "token": "t"}
     assert context.polls == 3
-    assert context.saved_to == [str(session.paths.storage_state_path("jw"))]
+    assert context.saved == 1
+    assert session.paths.storage_state_path("jw").exists()
 
 
 async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> None:
@@ -452,3 +453,15 @@ async def test_a_wrong_password_stops_at_once(
     with pytest.raises(WrongPasswordError, match="学号或密码错误"):
         await session.interactive_login(password="secret")
     assert len(attempts) == 1
+
+
+async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
+    """It used to stop every sign-in with a JSON error until deleted by hand."""
+    paths = LoginPaths.create(tmp_path)
+    paths.ensure()
+    paths.cookie_cache_path("jw").write_text('{"SESSION": "s', encoding="utf-8")
+    paths.storage_state_path("jw").write_text('{"cookies": [', encoding="utf-8")
+    assert await LoginSession(paths=paths).saved_session("jw") is None
+    write_cookie_cache(paths, "jw", {"SESSION": "s", "token": "t"})
+    assert await LoginSession(paths=paths).saved_session("jw") is not None
+    assert [p.name for p in paths.state_dir.iterdir() if p.name.startswith(".")] == []
