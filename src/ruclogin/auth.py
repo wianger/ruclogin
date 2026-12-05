@@ -541,7 +541,11 @@ class LoginSession:
             raise RuntimeError(msg)
         # `headless=False` is an explicit request for a window; anything else
         # earns the quiet attempt first.
-        if username and password and headless is not False:
+        # Each automatic attempt has its own budget of submissions, so there is
+        # only ever one: the window that follows it is left to the person.
+        automatic = bool(username and password)
+        if automatic and headless is not False:
+            automatic = False
             try:
                 limit = asyncio.timeout(AUTOMATIC_SIGN_IN_SECONDS)
                 try:
@@ -553,6 +557,7 @@ class LoginSession:
                             username=username,
                             password=password,
                             wait_for_human=False,
+                            automatic=True,
                         )
                 except TimeoutError:
                     if not limit.expired():
@@ -573,6 +578,7 @@ class LoginSession:
             username=username,
             password=password,
             wait_for_human=wait_for_human,
+            automatic=automatic,
         )
 
     async def _sign_in_once(
@@ -584,8 +590,12 @@ class LoginSession:
         username: str,
         password: str,
         wait_for_human: bool,
+        automatic: bool,
     ) -> dict[str, str]:
-        """One browser session: try the form, wait for a session, save it."""
+        """One browser session: try the form, wait for a session, save it.
+
+        With *automatic* false the form is only filled in, never submitted.
+        """
         assert self.settings is not None
         launch = _LaunchPlan.from_settings(
             self.settings,
@@ -607,7 +617,7 @@ class LoginSession:
                     # looked at the window. When it does not -- an unreadable
                     # captcha, a refusal that is not the captcha's fault -- the
                     # browser is already open and waiting.
-                    solved = await _try_automatic_login(
+                    solved = automatic and await _try_automatic_login(
                         page,
                         username=username,
                         password=password,

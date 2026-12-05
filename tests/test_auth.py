@@ -182,10 +182,15 @@ def _session_with_credentials(tmp_path: Path) -> LoginSession:
     return LoginSession(paths=paths, console=Console(file=StringIO()))
 
 
+# Whether each attempt was allowed to submit the form.
+submitted: list[bool] = []
+
+
 def _record_attempts(
     monkeypatch: pytest.MonkeyPatch, outcomes: list[dict[str, str] | Exception]
 ) -> list[tuple[bool | None, bool]]:
     attempts: list[tuple[bool | None, bool]] = []
+    submitted.clear()
 
     async def fake_sign_in_once(
         _self: LoginSession,
@@ -193,9 +198,11 @@ def _record_attempts(
         *,
         headless: bool | None,
         wait_for_human: bool,
+        automatic: bool,
         **_kw: object,
     ) -> dict[str, str]:
         attempts.append((headless, wait_for_human))
+        submitted.append(automatic)
         outcome = outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -422,3 +429,13 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
 
     assert signed_in == ["jw"]
     assert both[0] == both[1] == {"SESSION": "fresh", "token": "fresh"}
+
+
+async def test_the_window_after_a_failed_attempt_does_not_submit_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused password must not be sent a second time by the window."""
+    session = _session_with_credentials(tmp_path)
+    _record_attempts(monkeypatch, [RuntimeError("密码错误"), {"SESSION": "s"}])
+    await session.interactive_login(password="secret")
+    assert submitted == [True, False]
