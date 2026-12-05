@@ -391,17 +391,21 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
         return cookies
 
     monkeypatch.setattr(LoginSession, "_sign_in_once", sign_in_once)
+    screens = [StringIO(), StringIO()]
     both = await asyncio.gather(
         *(
-            LoginSession(paths=paths).interactive_login(
+            LoginSession(paths=paths, console=Console(file=screen)).interactive_login(
                 "jw", username="u", password="p", wait_for_human=False
             )
-            for _ in range(2)
+            for screen in screens
         )
     )
 
     assert signed_in == ["jw"]
     assert both[0] == both[1] == {"SESSION": "fresh", "token": "fresh"}
+    # The one that waited says so, rather than looking hung.
+    said = [screen.getvalue() for screen in screens]
+    assert sum("另一个工具正在登录" in text for text in said) == 1
 
 
 async def test_the_window_after_a_failed_attempt_does_not_submit_again(

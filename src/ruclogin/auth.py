@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-from filelock import AsyncFileLock
+from filelock import AsyncFileLock, Timeout
 from playwright.async_api import (
     BrowserContext,
     Page,
@@ -534,11 +534,16 @@ class LoginSession:
         """
         domain = normalize_domain(domain)
         before = await self.saved_session(domain)
-        lock = AsyncFileLock(
-            self.paths.lock_path(domain),
-            timeout=-1 if wait_for_human else AUTOMATIC_SIGN_IN_SECONDS,
-        )
-        async with lock:
+        lock = AsyncFileLock(self.paths.lock_path(domain))
+        try:
+            await lock.acquire(timeout=0)
+        except Timeout:
+            # Waiting in silence for another tool's window looks like a hang.
+            self._speaker.say("另一个工具正在登录，请稍等……")
+            await lock.acquire(
+                timeout=-1 if wait_for_human else AUTOMATIC_SIGN_IN_SECONDS
+            )
+        try:
             now = await self.saved_session(domain)
             if now is not None and now != before:
                 return now
@@ -549,6 +554,8 @@ class LoginSession:
                 password=password,
                 wait_for_human=wait_for_human,
             )
+        finally:
+            await lock.release()
 
     async def _sign_in(
         self,
