@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import tempfile
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
@@ -849,6 +850,9 @@ class LoginSession:
                     path.unlink()
             profile_dir = self.paths.browser_profile_dir(domain)
             if profile_dir.exists():
-                import shutil
-
                 shutil.rmtree(profile_dir)
+        # Traces of a sign-in have the password in them.
+        if self.paths.log_dir.exists():
+            for trace in self.paths.log_dir.glob("*.zip"):
+                if trace.name.startswith("ruclogin-") or "trace" in trace.name:
+                    trace.unlink(missing_ok=True)

@@ -93,7 +93,12 @@ def login(
         str, typer.Option("--domain", help="jw（教务系统）或 v（微人大）。")
     ] = "jw",
     trace: Annotated[
-        bool, typer.Option("--trace", help="保存 Playwright 跟踪记录，用于排查问题。")
+        bool,
+        typer.Option(
+            "--trace",
+            help="保存 Playwright 跟踪记录，用于排查问题。"
+            "记录里有你输入的密码，reset 会删除。",
+        ),
     ] = False,
     username: Annotated[
         str | None,
@@ -237,14 +242,14 @@ def reset_command(
         typer.Option("--config-dir", help="使用单独的状态目录。"),
     ] = None,
 ) -> None:
-    """删除保存的登录状态、浏览器数据和学号密码。"""
+    """删除保存的登录状态、浏览器数据、跟踪记录和学号密码。"""
     _reset(LoginPaths.create(config_dir))
 
 
 def _reset(paths: LoginPaths) -> None:
     LoginSession(paths=paths).reset()
     clear_credentials(paths)
-    console.print("已删除登录状态和学号密码。")
+    console.print("已删除登录状态、跟踪记录和学号密码。")
 
 
 async def _check(session: LoginSession, domain: str, timeout: float) -> CookieCheck:

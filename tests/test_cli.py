@@ -55,11 +55,17 @@ def test_reset_clears_the_saved_session(tmp_path: Path) -> None:
     paths.ensure()
     cookies = paths.cookie_cache_path("jw")
     cookies.write_text('{"SESSION": "s", "token": "t"}', encoding="utf-8")
+    trace = paths.trace_path("ruclogin-jw")
+    trace.write_bytes(b"password inside")
+    kept = paths.log_dir / "rucourse.log"
+    kept.write_text("log", encoding="utf-8")
 
     result = CliRunner().invoke(app, ["reset", *_args(tmp_path)])
 
     assert result.exit_code == 0
     assert not cookies.exists()
+    assert not trace.exists()
+    assert kept.exists()
 
 
 def test_login_saves_the_browser_choice_before_signing_in(
