@@ -3,6 +3,7 @@ from .auth import (
     CookieCheck,
     LoginSession,
     SessionState,
+    WrongPasswordError,
     check_cookies_async,
     check_cookies_detailed,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "SessionState",
     "Status",
     "Voice",
+    "WrongPasswordError",
     "check_cookies_async",
     "check_cookies_detailed",
     "gen_semester_codes",

@@ -204,6 +204,13 @@ async def _refusal_text(page: Page) -> str:
     return ""
 
 
+class WrongPasswordError(RuntimeError):
+    """The page said the username or password is wrong."""
+
+    def __init__(self) -> None:
+        super().__init__("学号或密码错误，请修改保存的学号和密码后再登录")
+
+
 async def _try_automatic_login(
     page: Page,
     *,
@@ -237,6 +244,8 @@ async def _try_automatic_login(
             LOGGER.info("第 %s 次自动登录成功。", attempt + 1)
             return True
         refusal = classify_refusal(await _refusal_text(page))
+        if refusal is Refusal.CREDENTIALS:
+            raise WrongPasswordError
         if refusal is not Refusal.CAPTCHA:
             LOGGER.warning(
                 "自动登录被拒绝（%s），改为手动登录。",
@@ -564,6 +573,9 @@ class LoginSession:
                         raise
                     msg = f"{AUTOMATIC_SIGN_IN_SECONDS:.0f} 秒内没有登录成功"
                     raise TimeoutError(msg) from None
+            except WrongPasswordError:
+                # A window would only invite the same password again.
+                raise
             except (TimeoutError, RuntimeError) as exc:
                 if not wait_for_human:
                     raise

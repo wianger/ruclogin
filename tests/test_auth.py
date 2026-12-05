@@ -439,3 +439,16 @@ async def test_the_window_after_a_failed_attempt_does_not_submit_again(
     _record_attempts(monkeypatch, [RuntimeError("密码错误"), {"SESSION": "s"}])
     await session.interactive_login(password="secret")
     assert submitted == [True, False]
+
+
+async def test_a_wrong_password_stops_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No window to wait in: it would only invite the same password again."""
+    from ruclogin import WrongPasswordError
+
+    session = _session_with_credentials(tmp_path)
+    attempts = _record_attempts(monkeypatch, [WrongPasswordError()])
+    with pytest.raises(WrongPasswordError, match="学号或密码错误"):
+        await session.interactive_login(password="secret")
+    assert len(attempts) == 1
