@@ -526,6 +526,7 @@ class LoginSession:
         username: str = "",
         password: str = "",
         wait_for_human: bool = True,
+        rejected: Mapping[str, str] | None = None,
     ) -> dict[str, str]:
         """Sign in, automatically where possible and by hand where not.
 
@@ -533,6 +534,11 @@ class LoginSession:
         fails and ``wait_for_human`` is true does a window open for the person.
         Pass ``wait_for_human=False`` from unattended runs. One tool signs in at
         a time since they share a browser profile; the others take its session.
+
+        *rejected* is the session the caller saw refused. Any other saved
+        session, found once the lock is held, is another tool's fresh sign-in
+        and is taken instead. Without it, only a session saved after this call
+        began counts, which misses one saved while the caller was checking.
         """
         domain = normalize_domain(domain)
         # Unattended, the wait for the lock and the sign-in share one budget:
@@ -542,7 +548,9 @@ class LoginSession:
             if wait_for_human
             else asyncio.get_running_loop().time() + AUTOMATIC_SIGN_IN_SECONDS
         )
-        before = await self.saved_session(domain)
+        before = (
+            dict(rejected) if rejected is not None else await self.saved_session(domain)
+        )
         lock = AsyncFileLock(self.paths.lock_path(domain))
         try:
             await lock.acquire(timeout=0)
@@ -853,7 +861,9 @@ class LoginSession:
             if check.state is not SessionState.EXPIRED:
                 return saved
         return await self.interactive_login(
-            domain=normalize_domain(domain), wait_for_human=wait_for_human
+            domain=normalize_domain(domain),
+            wait_for_human=wait_for_human,
+            rejected=saved,
         )
 
     def logout(self) -> None:

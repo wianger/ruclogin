@@ -369,6 +369,37 @@ async def test_an_automatic_sign_in_that_hangs_is_given_up(
         )
 
 
+async def test_a_session_saved_while_checking_is_taken_not_signed_in_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another tool signed in during the (seconds-long) check of the old one."""
+    paths = LoginPaths.create(tmp_path)
+    write_cookie_cache(paths, "jw", {"SESSION": "old", "token": "old"})
+    signed_in: list[str] = []
+
+    async def expired_meanwhile_renewed(
+        *_args: object, **_kwargs: object
+    ) -> CookieCheck:
+        write_cookie_cache(paths, "jw", {"SESSION": "fresh", "token": "fresh"})
+        return CookieCheck(state=SessionState.EXPIRED)
+
+    async def sign_in_once(
+        _self: LoginSession, domain: str, **_kwargs: object
+    ) -> dict[str, str]:
+        signed_in.append(domain)
+        return {"SESSION": "mine", "token": "mine"}
+
+    monkeypatch.setattr(
+        "ruclogin.auth.check_cookies_detailed", expired_meanwhile_renewed
+    )
+    monkeypatch.setattr(LoginSession, "_sign_in_once", sign_in_once)
+
+    cookies = await LoginSession(paths=paths).ensure_session("jw")
+
+    assert cookies == {"SESSION": "fresh", "token": "fresh"}
+    assert signed_in == []
+
+
 async def test_a_lock_held_too_long_is_given_up_in_chinese(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
