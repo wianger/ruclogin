@@ -96,7 +96,14 @@ class CaptchaReader:
     def read(self, image: bytes) -> str | None:
         """The code in *image*, or None when the result is not code-shaped."""
         try:
-            text = self.recogniser.classification(image).strip()
+            recogniser = self.recogniser
+        except Exception as exc:
+            # Not one bad image: no image will ever be read, and the user
+            # needs to know why automatic sign-in never works.
+            msg = f"验证码识别组件加载失败（{type(exc).__name__}: {exc}）"
+            raise RuntimeError(msg) from exc
+        try:
+            text = recogniser.classification(image).strip()
         except Exception:
             LOGGER.debug("Captcha reader failed on an image", exc_info=True)
             return None

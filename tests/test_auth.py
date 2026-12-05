@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, nullcontext
 from io import StringIO
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Self, cast
 
 import httpx2
 import pytest
@@ -457,3 +457,64 @@ async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
     write_cookie_cache(paths, "jw", {"SESSION": "s", "token": "t"})
     assert await LoginSession(paths=paths).saved_session("jw") is not None
     assert [p.name for p in paths.state_dir.iterdir() if p.name.startswith(".")] == []
+
+
+class _FakeForm:
+    """Just enough of a login page for `_try_automatic_login`."""
+
+    def __init__(self) -> None:
+        self.first = self
+
+    def locator(self, _selector: str) -> Self:
+        return self
+
+    async def fill(self, *_args: object, **_kwargs: object) -> None:
+        return
+
+    async def click(self, *_args: object, **_kwargs: object) -> None:
+        return
+
+
+async def _try_with(
+    monkeypatch: pytest.MonkeyPatch, *, code: str | None, alert: str
+) -> str | None:
+    from ruclogin import auth
+    from ruclogin.captcha import CaptchaReader
+
+    async def read_a_code(*_args: object) -> str | None:
+        return code
+
+    async def refusal_text(*_args: object) -> str:
+        return alert
+
+    async def nothing(*_args: object, **_kwargs: object) -> None:
+        return
+
+    async def not_signed_in() -> bool:
+        return False
+
+    monkeypatch.setattr(auth, "_read_a_code", read_a_code)
+    monkeypatch.setattr(auth, "_refusal_text", refusal_text)
+    monkeypatch.setattr(auth, "_try_prefill", nothing)
+    monkeypatch.setattr(auth.asyncio, "sleep", nothing)
+    return await auth._try_automatic_login(
+        cast(Any, _FakeForm()),
+        username="2021201212",
+        password="secret",
+        reader=CaptchaReader(),
+        signed_in=not_signed_in,
+    )
+
+
+async def test_an_unexplained_failure_keeps_the_page_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reason the user sees is the page's, not a timeout."""
+    reason = await _try_with(monkeypatch, code="a7Kq", alert="系统维护中")
+    assert reason == "登录页面提示：系统维护中"
+
+
+async def test_an_unreadable_captcha_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    reason = await _try_with(monkeypatch, code=None, alert="")
+    assert reason is not None
+    assert "验证码识别不出来" in reason

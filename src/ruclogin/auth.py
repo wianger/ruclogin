@@ -251,41 +251,42 @@ async def _try_automatic_login(
     password: str,
     reader: CaptchaReader,
     signed_in: Callable[[], Awaitable[bool]],
-) -> bool:
+) -> str | None:
     """Fill the form and submit, at most `MAX_SUBMISSIONS` times.
 
+    Returns None once signed in, otherwise why not, in words for the user.
     Retries only a refusal the page identifies as the captcha; anything else
     is never resubmitted, since repeated wrong passwords lock the account.
     """
     if not username or not password:
-        return False
+        return "没有保存学号和密码"
     for attempt in range(MAX_SUBMISSIONS):
         code = await _read_a_code(page, reader)
         if code is None:
-            LOGGER.debug("Could not read a captcha worth submitting.")
-            return False
+            return "验证码识别不出来，或登录页面上找不到验证码"
         try:
             await _try_prefill(page, username, password)
             await page.locator(CAPTCHA_INPUT).first.fill(code, timeout=2_000)
             await page.locator(LOGIN_BUTTON).first.click(timeout=2_000)
-        except PlaywrightError:
-            return False
+        except PlaywrightError as exc:
+            return f"登录表单填写失败：{exc.message.splitlines()[0]}"
         await asyncio.sleep(1.5)
         if await signed_in():
             LOGGER.info("第 %s 次自动登录成功。", attempt + 1)
-            return True
-        refusal = classify_refusal(await _refusal_text(page))
+            return None
+        text = await _refusal_text(page)
+        refusal = classify_refusal(text)
         if refusal is Refusal.LOCKED:
             raise AccountLockedError
         if refusal is Refusal.CREDENTIALS:
             raise WrongPasswordError
         if refusal is not Refusal.CAPTCHA:
-            LOGGER.warning(
-                "自动登录被拒绝（%s），改为手动登录。",
-                refusal.value,
+            return (
+                f"登录页面提示：{text}"
+                if text
+                else "提交后页面没有登录，也没有说明原因"
             )
-            return False
-    return False
+    return f"连续 {MAX_SUBMISSIONS} 次验证码都没有通过"
 
 
 async def _capture_response_cookies(
@@ -641,29 +642,40 @@ class LoginSession:
                     )
                     await page.goto(_login_url(domain), wait_until="domcontentloaded")
                     await _try_prefill(page, username, password)
-                    solved = automatic and await _try_automatic_login(
-                        page,
-                        username=username,
-                        password=password,
-                        reader=self.captcha_reader,
-                        signed_in=lambda: _has_session(context, captured, domain),
+                    failure = (
+                        await _try_automatic_login(
+                            page,
+                            username=username,
+                            password=password,
+                            reader=self.captcha_reader,
+                            signed_in=lambda: _has_session(context, captured, domain),
+                        )
+                        if automatic
+                        else "没有自动提交"
                     )
-                    if not solved and wait_for_human:
+                    if failure is not None and wait_for_human:
                         self._speaker.say(
                             "[bold]请在浏览器窗口里完成统一身份认证。[/bold]\n"
                             "自动登录没有成功，验证码、扫码或二次验证需要你来完成。"
                             "登录成功后会自动保存，浏览器也会自动关闭，这里不用再确认。"
                         )
-                    cookies = await self._await_session(
-                        context,
-                        captured,
-                        domain=domain,
-                        seconds=(
-                            self.settings.login_timeout_seconds
-                            if wait_for_human
-                            else SETTLE_SECONDS
-                        ),
-                    )
+                    try:
+                        cookies = await self._await_session(
+                            context,
+                            captured,
+                            domain=domain,
+                            seconds=(
+                                self.settings.login_timeout_seconds
+                                if wait_for_human
+                                else SETTLE_SECONDS
+                            ),
+                        )
+                    except TimeoutError:
+                        if wait_for_human or failure is None:
+                            raise
+                        # Nobody was asked to wait for anything: the reason
+                        # is what went wrong with the form, not the clock.
+                        raise RuntimeError(failure) from None
             except _BrowserClosedError:
                 # One of the ways a person says "done" is to close the window.
                 # The session cookies may still be in the profile on disk.

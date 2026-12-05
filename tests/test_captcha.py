@@ -14,6 +14,7 @@ import pytest
 
 from ruclogin.captcha import (
     CaptchaReader,
+    Recogniser,
     Refusal,
     classify_refusal,
     decode_image_source,
@@ -103,3 +104,16 @@ def test_an_unrecognised_complaint_counts_as_fatal(text: str) -> None:
     """Guessing "probably the captcha" when the page said something else is
     exactly how an account ends up locked, so unknown means stop."""
     assert classify_refusal(text) is not Refusal.CAPTCHA
+
+
+def test_a_reader_that_cannot_load_says_why() -> None:
+    """A missing model fails every image; that is a setup problem to report."""
+
+    class Unloadable(CaptchaReader):
+        @property
+        def recogniser(self) -> Recogniser:
+            msg = "No module named 'onnxruntime'"
+            raise ImportError(msg)
+
+    with pytest.raises(RuntimeError, match="验证码识别组件加载失败"):
+        Unloadable().read(b"image")
