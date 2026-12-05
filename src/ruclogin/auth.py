@@ -314,7 +314,6 @@ async def _launch_persistent_context(
     launch_options: dict[str, Any],
     browser_name: str,
     voice: Voice,
-    announce_fallback: bool = True,
 ) -> BrowserContext:
     try:
         return await playwright.chromium.launch_persistent_context(
@@ -324,10 +323,7 @@ async def _launch_persistent_context(
     except PlaywrightError:
         if "channel" not in launch_options:
             raise
-        if announce_fallback:
-            voice.say(
-                f"找不到浏览器 {browser_name!r}，改用 Playwright 自带的 Chromium。"
-            )
+        voice.say(f"找不到浏览器 {browser_name!r}，改用 Playwright 自带的 Chromium。")
         fallback_options = dict(launch_options)
         fallback_options.pop("channel", None)
         return await playwright.chromium.launch_persistent_context(
@@ -705,17 +701,11 @@ class LoginSession:
                         # is what went wrong with the form, not the clock.
                         raise RuntimeError(failure) from None
             except _BrowserClosedError:
-                # One of the ways a person says "done" is to close the window.
-                # The session cookies may still be in the profile on disk.
-                cookies = await self._recover_cookies_from_closed_browser(
-                    playwright, launch, domain=domain
+                msg = (
+                    "登录完成前浏览器就被关掉了，没能保存登录状态。"
+                    "请重新运行 `ruclogin login`，登录后等浏览器自动关闭。"
                 )
-                if not cookies:
-                    msg = (
-                        "登录完成前浏览器就被关掉了，没能保存登录状态。"
-                        "请重新运行 `ruclogin login`，登录后等浏览器自动关闭。"
-                    )
-                    raise RuntimeError(msg) from None
+                raise RuntimeError(msg) from None
             except PlaywrightError as exc:
                 # The network or the browser, not a bug: callers expect a
                 # sign-in that did not finish to be one of these.
@@ -791,41 +781,6 @@ class LoginSession:
             self.paths.storage_state_path(domain), await context.storage_state()
         )
         write_cookie_cache(self.paths, domain, cookies)
-
-    async def _recover_cookies_from_closed_browser(
-        self,
-        playwright: Playwright,
-        launch: _LaunchPlan,
-        *,
-        domain: str,
-    ) -> dict[str, str]:
-        recovery = _LaunchPlan(
-            browser_name=launch.browser_name,
-            options={**launch.options, "headless": True},
-            profile_dir=launch.profile_dir,
-        )
-        context = await _launch_persistent_context(
-            playwright,
-            user_data_dir=recovery.profile_dir,
-            launch_options=recovery.options,
-            browser_name=recovery.browser_name,
-            voice=self._speaker,
-            announce_fallback=False,
-        )
-        try:
-            page = context.pages[0] if context.pages else await context.new_page()
-            with suppress(PlaywrightError):
-                await page.goto(_login_url(domain), wait_until="domcontentloaded")
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:
-                cookies = await _session_cookies(context, {})
-                if has_required_cookies(cookies, domain):
-                    await self._save(context, domain, cookies)
-                    return cookies
-                await asyncio.sleep(1)
-            return {}
-        finally:
-            await context.close()
 
     async def saved_session(self, domain: str = "v") -> dict[str, str] | None:
         """The session on disk, if there is a usable one. Never signs in.
