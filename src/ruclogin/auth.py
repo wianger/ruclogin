@@ -840,7 +840,7 @@ class LoginSession:
             domain=normalize_domain(domain), wait_for_human=wait_for_human
         )
 
-    def reset(self) -> None:
+    def logout(self) -> None:
         for domain in ["v", "jw"]:
             for path in [
                 self.paths.cookie_cache_path(domain),

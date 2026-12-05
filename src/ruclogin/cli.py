@@ -106,7 +106,7 @@ def login(
         typer.Option(
             "--trace",
             help="保存 Playwright 跟踪记录，用于排查问题。"
-            "记录里有你输入的密码，reset 会删除。",
+            "记录里有你输入的密码，logout 会删除。",
         ),
     ] = False,
     browser: Annotated[
@@ -226,19 +226,19 @@ def check(
     console.print(result.message or "登录状态有效。")
 
 
-@app.command("reset")
-def reset_command(
+@app.command("logout")
+def logout_command(
     config_dir: Annotated[
         Path | None,
         typer.Option("--config-dir", help="使用单独的状态目录。"),
     ] = None,
 ) -> None:
     """删除保存的登录状态、浏览器数据、跟踪记录和学号密码。"""
-    _reset(LoginPaths.create(config_dir))
+    _logout(LoginPaths.create(config_dir))
 
 
-def _reset(paths: LoginPaths) -> None:
-    LoginSession(paths=paths).reset()
+def _logout(paths: LoginPaths) -> None:
+    LoginSession(paths=paths).logout()
     clear_credentials(paths)
     console.print("已删除登录状态、跟踪记录和学号密码。")
 

@@ -51,7 +51,7 @@ def test_check_reports_the_signed_in_user(
     assert "已登录：某人" in result.output
 
 
-def test_reset_clears_the_saved_session(tmp_path: Path) -> None:
+def test_logout_clears_the_saved_session(tmp_path: Path) -> None:
     paths = LoginPaths.create(tmp_path)
     paths.ensure()
     cookies = paths.cookie_cache_path("jw")
@@ -61,7 +61,7 @@ def test_reset_clears_the_saved_session(tmp_path: Path) -> None:
     kept = paths.log_dir / "rucourse.log"
     kept.write_text("log", encoding="utf-8")
 
-    result = CliRunner().invoke(app, ["reset", *_args(tmp_path)])
+    result = CliRunner().invoke(app, ["logout", *_args(tmp_path)])
 
     assert result.exit_code == 0
     assert not cookies.exists()
