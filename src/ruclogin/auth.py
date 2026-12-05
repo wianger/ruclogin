@@ -332,6 +332,11 @@ async def _launch_persistent_context(
         )
 
 
+# Playwright's words when the browser it was installed for has not been
+# downloaded yet.
+_BROWSER_MISSING = "Executable doesn't exist"
+
+
 class _BrowserClosedError(Exception):
     """The window went away under the poll."""
 
@@ -708,7 +713,14 @@ class LoginSession:
             except PlaywrightError as exc:
                 # The network or the browser, not a bug: callers expect a
                 # sign-in that did not finish to be one of these.
-                msg = f"登录页面打不开（{exc.message.splitlines()[0]}）"
+                if _BROWSER_MISSING in exc.message:
+                    msg = (
+                        "没有找到 Playwright 的 Chromium 浏览器。请先运行 "
+                        "`playwright install chromium`"
+                        "（在项目里用 `uv run playwright install chromium`）。"
+                    )
+                else:
+                    msg = f"登录页面打不开（{exc.message.splitlines()[0]}）"
                 raise RuntimeError(msg) from exc
         return cookies
 

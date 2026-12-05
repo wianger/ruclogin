@@ -6,10 +6,18 @@
 
 需要 Python 3.12 以上、[uv](https://docs.astral.sh/uv/)，以及这个私有仓库的访问权限。
 
+作为命令安装（`--with-executables-from playwright` 把同一版本的 `playwright` 命令也装上）：
+
 ```bash
-uv tool install git+https://github.com/wianger/ruclogin   # 作为命令安装
-uv add git+https://github.com/wianger/ruclogin            # 或在其他项目里作为依赖
+uv tool install --with-executables-from playwright git+https://github.com/wianger/ruclogin
 playwright install chromium
+```
+
+或在其他项目里作为依赖：
+
+```bash
+uv add git+https://github.com/wianger/ruclogin
+uv run playwright install chromium
 ```
 
 不要从 PyPI 安装 `ruclogin`，那是另一个项目。

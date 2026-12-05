@@ -303,6 +303,29 @@ async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> No
         )
 
 
+async def test_a_browser_never_downloaded_says_how_to_get_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not "the login page will not open", which reads as the network."""
+
+    @asynccontextmanager
+    async def missing(*_args: object, **_kwargs: object) -> AsyncGenerator[None]:
+        raise PlaywrightError(
+            "BrowserType.launch_persistent_context: Executable doesn't exist at "
+            "/home/u/.cache/ms-playwright/chromium-1/chrome-linux/chrome"
+        )
+        yield
+
+    monkeypatch.setattr("ruclogin.auth.async_playwright", nullcontext)
+    monkeypatch.setattr(LoginSession, "_browser", missing)
+    session = LoginSession(paths=LoginPaths.create(tmp_path))
+
+    with pytest.raises(RuntimeError, match="playwright install chromium"):
+        await session.interactive_login(
+            username="u", password="p", wait_for_human=False
+        )
+
+
 async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
