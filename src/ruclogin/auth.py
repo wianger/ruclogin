@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
+from filelock import AsyncFileLock
 from playwright.async_api import (
     BrowserContext,
     Page,
@@ -109,9 +111,11 @@ def load_storage_cookies(paths: LoginPaths, domain: str) -> dict[str, str]:
 def write_cookie_cache(paths: LoginPaths, domain: str, cookies: dict[str, str]) -> None:
     paths.ensure()
     path = paths.cookie_cache_path(domain)
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(cookies, file, ensure_ascii=False, indent=2, sort_keys=True)
-    restrict_to_owner(path)
+    # Renamed into place, so another tool never reads half of it.
+    scratch = path.with_suffix(f".{os.getpid()}")
+    scratch.touch(mode=0o600)
+    scratch.write_text(json.dumps(cookies, indent=2, sort_keys=True), encoding="utf-8")
+    scratch.replace(path)
 
 
 def has_required_cookies(cookies: Mapping[str, str], domain: str) -> bool:
@@ -497,8 +501,39 @@ class LoginSession:
         asked to sign in and are sitting there; in the middle of an unattended
         night it is five minutes of not sending requests, followed by the same
         failure. On that path the automatic attempt is the whole of it.
+
+        One tool signs in at a time, because they share a browser profile; the
+        others wait for it, and take the session it got.
         """
         domain = normalize_domain(domain)
+        before = await self.saved_session(domain)
+        lock = AsyncFileLock(
+            self.paths.lock_path(domain),
+            timeout=-1 if wait_for_human else AUTOMATIC_SIGN_IN_SECONDS,
+        )
+        async with lock:
+            now = await self.saved_session(domain)
+            if now is not None and now != before:
+                return now
+            return await self._sign_in(
+                domain,
+                trace=trace,
+                headless=headless,
+                username=username,
+                password=password,
+                wait_for_human=wait_for_human,
+            )
+
+    async def _sign_in(
+        self,
+        domain: str,
+        *,
+        trace: bool,
+        headless: bool | None,
+        username: str,
+        password: str,
+        wait_for_human: bool,
+    ) -> dict[str, str]:
         assert self.settings is not None
         username = username or self.settings.username
         if not password:

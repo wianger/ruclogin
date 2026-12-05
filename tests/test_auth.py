@@ -392,3 +392,33 @@ async def test_with_nobody_there_and_no_credentials_it_says_so_at_once(
     session = LoginSession(paths=LoginPaths.create(tmp_path))
     with pytest.raises(RuntimeError, match="ruclogin credentials"):
         await session.ensure_session("jw", wait_for_human=False)
+
+
+async def test_two_tools_signing_in_at_once_sign_in_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They share a browser profile, so the second used to fail."""
+    paths = LoginPaths.create(tmp_path)
+    signed_in: list[str] = []
+
+    async def sign_in_once(
+        self: LoginSession, domain: str, **_kwargs: object
+    ) -> dict[str, str]:
+        signed_in.append(domain)
+        await asyncio.sleep(0.1)
+        cookies = {"SESSION": "fresh", "token": "fresh"}
+        write_cookie_cache(self.paths, domain, cookies)
+        return cookies
+
+    monkeypatch.setattr(LoginSession, "_sign_in_once", sign_in_once)
+    both = await asyncio.gather(
+        *(
+            LoginSession(paths=paths).interactive_login(
+                "jw", username="u", password="p", wait_for_human=False
+            )
+            for _ in range(2)
+        )
+    )
+
+    assert signed_in == ["jw"]
+    assert both[0] == both[1] == {"SESSION": "fresh", "token": "fresh"}
