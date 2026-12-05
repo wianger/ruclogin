@@ -15,7 +15,6 @@ from .auth import (
     LoginSession,
     SessionState,
     WrongPasswordError,
-    check_cookies_async,
     check_cookies_detailed,
 )
 from .credentials import (
@@ -266,9 +265,10 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
         # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
         # escapes with a traceback.
         raise SystemExit(1) from None
-    message = await check_cookies_async(
+    check = await check_cookies_detailed(
         cookies, domain, timeout=settings.check_timeout_seconds
     )
+    message = check.message
     console.print(message or "已保存登录状态，但检查接口没有返回可用的信息。")
 
 

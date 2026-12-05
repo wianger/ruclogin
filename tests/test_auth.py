@@ -563,6 +563,16 @@ async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
     assert [p.name for p in paths.state_dir.iterdir() if p.name.startswith(".")] == []
 
 
+async def test_reading_the_saved_session_writes_nothing(tmp_path: Path) -> None:
+    """A read without the lock must not put an old session over a new one."""
+    paths = LoginPaths.create(tmp_path)
+    write_cookie_cache(paths, "jw", {"SESSION": "s", "token": "t"})
+    cache = paths.cookie_cache_path("jw")
+    before = cache.stat().st_mtime_ns
+    assert await LoginSession(paths=paths).saved_session("jw") is not None
+    assert cache.stat().st_mtime_ns == before
+
+
 class _FakeForm:
     """Just enough of a login page for `_try_automatic_login`."""
 

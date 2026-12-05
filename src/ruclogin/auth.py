@@ -448,15 +448,6 @@ async def check_cookies_detailed(
         return CookieCheck(SessionState.UNREACHABLE)
 
 
-async def check_cookies_async(
-    cookies: dict[str, str],
-    domain: str = "v",
-    *,
-    timeout: float = 15.0,
-) -> str | None:
-    return (await check_cookies_detailed(cookies, domain, timeout=timeout)).message
-
-
 async def _ask_who_this_is(
     cookies: dict[str, str], domain: str, *, timeout: float
 ) -> httpx2.Response:
@@ -803,8 +794,9 @@ class LoginSession:
             load_cookie_cache(self.paths, domain),
             load_storage_cookies(self.paths, domain),
         ]:
+            # Only read: writing back here, without the lock, could put this
+            # session over a fresher one another tool has just saved.
             if has_required_cookies(cookies, domain):
-                write_cookie_cache(self.paths, domain, cookies)
                 return cookies
         return None
 

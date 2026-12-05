@@ -211,11 +211,11 @@ def test_a_wrong_password_is_asked_for_again(
             raise WrongPasswordError
         return {"SESSION": "s", "token": "t"}
 
-    async def accepted(*_args: object, **_kwargs: object) -> str:
-        return "已登录"
+    async def accepted(*_args: object, **_kwargs: object) -> CookieCheck:
+        return CookieCheck(SessionState.VALID, "已登录")
 
     monkeypatch.setattr(LoginSession, "interactive_login", sign_in)
-    monkeypatch.setattr(cli_module, "check_cookies_async", accepted)
+    monkeypatch.setattr(cli_module, "check_cookies_detailed", accepted)
     monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
 
     result = CliRunner().invoke(app, ["login", *_args(tmp_path)], input="\nnew\n")

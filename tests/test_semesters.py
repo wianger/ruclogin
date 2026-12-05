@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from ruclogin import gen_semester_codes
+from ruclogin.semesters import gen_semester_codes
 
 
 def test_semester_codes_reach_the_coming_academic_year() -> None:
