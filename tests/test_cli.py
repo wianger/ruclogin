@@ -223,3 +223,26 @@ def test_a_wrong_password_is_asked_for_again(
     assert result.exit_code == 0, result.output
     assert tries == ["old", "new"]
     assert "学号或密码错误" in result.output
+
+
+def test_an_empty_answer_after_a_wrong_password_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rejected password must not be sent a second time."""
+    from ruclogin import LoginSession, WrongPasswordError
+
+    update_username_and_password("2021201212", "old", paths=LoginPaths.create(tmp_path))
+    tries: list[object] = []
+
+    async def sign_in(self: LoginSession, **_kwargs: object) -> dict[str, str]:
+        tries.append(self)
+        raise WrongPasswordError
+
+    monkeypatch.setattr(LoginSession, "interactive_login", sign_in)
+    monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
+
+    result = CliRunner().invoke(app, ["login", *_args(tmp_path)], input="\n\n")
+
+    assert result.exit_code == 1
+    assert len(tries) == 1
+    assert "没有输入新密码" in result.output

@@ -79,18 +79,19 @@ def _offer_to_store_credentials(paths: LoginPaths) -> None:
     _ask_for_credentials(paths)
 
 
-def _ask_for_credentials(paths: LoginPaths) -> None:
+def _ask_for_credentials(paths: LoginPaths) -> bool:
     """Prompt for both and save them. An empty answer saves nothing."""
     settings = load_settings(paths)
     name = typer.prompt(
         "学号", default=settings.username, show_default=bool(settings.username)
     )
     if not name:
-        return
+        return False
     secret = typer.prompt("密码", hide_input=True, default="", show_default=False)
     if not secret:
-        return
+        return False
     update_username_and_password(name, secret, paths=paths)
+    return True
 
 
 @app.command()
@@ -252,7 +253,11 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
             if not _has_a_terminal():
                 raise
             console.print(f"[red]{exc}[/red]请重新输入。")
-            _ask_for_credentials(paths)
+            if not _ask_for_credentials(paths):
+                # Sending the rejected password again only brings a lockout
+                # closer.
+                msg = "没有输入新密码，已停止登录。"
+                raise RuntimeError(msg) from None
             cookies = await LoginSession(paths=paths).interactive_login(
                 domain=domain, trace=trace
             )
