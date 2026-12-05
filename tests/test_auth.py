@@ -15,6 +15,7 @@ from rich.console import Console
 from ruclogin.auth import (
     CookieCheck,
     LoginSession,
+    MissingCredentialsError,
     SessionState,
     check_cookies_detailed,
     has_required_cookies,
@@ -370,7 +371,7 @@ async def test_with_nobody_there_and_no_credentials_it_says_so_at_once(
     tmp_path: Path,
 ) -> None:
     session = LoginSession(paths=LoginPaths.create(tmp_path))
-    with pytest.raises(RuntimeError, match="ruclogin credentials"):
+    with pytest.raises(MissingCredentialsError, match="ruclogin credentials"):
         await session.ensure_session("jw", wait_for_human=False)
 
 

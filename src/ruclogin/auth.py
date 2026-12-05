@@ -221,6 +221,13 @@ async def _refusal_text(page: Page) -> str:
     return ""
 
 
+class MissingCredentialsError(RuntimeError):
+    """No username and password are saved, and nobody is there to ask."""
+
+    def __init__(self) -> None:
+        super().__init__("没有保存学号和密码，请先运行 `ruclogin credentials`")
+
+
 class WrongPasswordError(RuntimeError):
     """The page said the username or password is wrong."""
 
@@ -549,8 +556,7 @@ class LoginSession:
         if not password:
             _, password = get_username_and_password(self.paths, self.settings)
         if not wait_for_human and not (username and password):
-            msg = "没有保存学号和密码，请先运行 `ruclogin credentials`"
-            raise RuntimeError(msg)
+            raise MissingCredentialsError
         # Only one automatic attempt, since each has its own submission budget;
         # the window that follows is the person's.
         if username and password:
