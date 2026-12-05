@@ -250,11 +250,11 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
     try:
         try:
             cookies = await session.interactive_login(domain=domain, trace=trace)
-        except WrongPasswordError as exc:
+        except WrongPasswordError:
             # Typed at a prompt, so the new password stays out of shell history.
             if not _has_a_terminal():
                 raise
-            console.print(f"[red]{exc}[/red]请重新输入。")
+            console.print("[red]学号或密码错误，[/red]请重新输入。")
             if not _ask_for_credentials(paths):
                 # Sending the rejected password again only brings a lockout
                 # closer.

@@ -26,3 +26,17 @@ def clear_credentials(paths: LoginPaths | None = None) -> None:
     settings = load_settings(paths)
     settings.username = settings.password = ""
     write_settings(settings, paths)
+
+
+def forget_password(rejected: str, paths: LoginPaths | None = None) -> bool:
+    """Drop the saved password if it is the one the page just rejected.
+
+    Kept, it would be submitted again on every later sign-in, and enough
+    wrong passwords lock the account.
+    """
+    settings = load_settings(paths)
+    if not rejected or settings.password != rejected:
+        return False
+    settings.password = ""
+    write_settings(settings, paths)
+    return True

@@ -23,7 +23,7 @@ from ruclogin.auth import (
     write_cookie_cache,
 )
 from ruclogin.paths import LoginPaths
-from ruclogin.settings import LoginSettings, write_settings
+from ruclogin.settings import LoginSettings, load_settings, write_settings
 
 
 def test_required_cookies() -> None:
@@ -540,6 +540,43 @@ async def test_a_wrong_password_stops_at_once(
     with pytest.raises(WrongPasswordError, match="学号或密码错误"):
         await session.interactive_login(password="secret")
     assert len(attempts) == 1
+
+
+async def test_a_rejected_saved_password_is_forgotten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Kept, it would be sent again by every later sign-in, toward a lockout."""
+    from ruclogin import WrongPasswordError
+
+    paths = LoginPaths.create(tmp_path)
+    write_settings(LoginSettings(username="2021201212", password="old"), paths)
+    session = LoginSession(paths=paths, console=Console(file=StringIO()))
+    _record_attempts(monkeypatch, [WrongPasswordError()])
+
+    with pytest.raises(WrongPasswordError, match="保存的密码已清除"):
+        await session.interactive_login(wait_for_human=False)
+
+    saved = load_settings(paths)
+    assert (saved.username, saved.password) == ("2021201212", "")
+    with pytest.raises(MissingCredentialsError):
+        await LoginSession(paths=paths).interactive_login(wait_for_human=False)
+
+
+async def test_a_rejected_password_given_by_hand_leaves_the_saved_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ruclogin import WrongPasswordError
+
+    paths = LoginPaths.create(tmp_path)
+    write_settings(LoginSettings(username="2021201212", password="saved"), paths)
+    session = LoginSession(paths=paths, console=Console(file=StringIO()))
+    _record_attempts(monkeypatch, [WrongPasswordError()])
+
+    with pytest.raises(WrongPasswordError) as raised:
+        await session.interactive_login(password="typo")
+
+    assert not raised.value.forgotten
+    assert load_settings(paths).password == "saved"
 
 
 async def test_a_locked_account_stops_at_once(

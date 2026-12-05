@@ -34,7 +34,7 @@ from .captcha import (
     classify_refusal,
     decode_image_source,
 )
-from .credentials import get_username_and_password
+from .credentials import forget_password, get_username_and_password
 from .paths import LoginPaths, normalize_domain
 from .semesters import gen_semester_codes
 from .settings import BROWSERS, LoginSettings, load_settings
@@ -232,8 +232,12 @@ class MissingCredentialsError(RuntimeError):
 class WrongPasswordError(RuntimeError):
     """The page said the username or password is wrong."""
 
-    def __init__(self) -> None:
-        super().__init__("学号或密码错误，请修改保存的学号和密码后再登录")
+    def __init__(self, *, forgotten: bool = False) -> None:
+        cleared = "，保存的密码已清除" if forgotten else ""
+        super().__init__(
+            f"学号或密码错误{cleared}。请运行 `ruclogin credentials` 保存新密码后再登录"
+        )
+        self.forgotten = forgotten
 
 
 def _left(deadline: float) -> float:
@@ -595,8 +599,13 @@ class LoginSession:
                         raise
                     msg = f"{AUTOMATIC_SIGN_IN_SECONDS:.0f} 秒内没有登录成功"
                     raise TimeoutError(msg) from None
-            except (WrongPasswordError, AccountLockedError):
+            except WrongPasswordError:
                 # A window would only invite the same password again.
+                if not forget_password(password, self.paths):
+                    raise
+                self.settings.password = ""
+                raise WrongPasswordError(forgotten=True) from None
+            except AccountLockedError:
                 raise
             except (TimeoutError, RuntimeError) as exc:
                 if not wait_for_human:
