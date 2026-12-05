@@ -79,11 +79,11 @@ class CaptchaReader:
         if self._recogniser is None:
             # Lazy: it pulls in onnxruntime, which commands that only read a
             # saved session should not pay for.
-            import ddddocr  # pyright: ignore[reportMissingTypeStubs]
+            import ddddocr
 
             self._recogniser = cast(
                 Recogniser,
-                ddddocr.DdddOcr(show_ad=False),  # pyright: ignore[reportUnknownMemberType]
+                ddddocr.DdddOcr(show_ad=False),
             )
         return self._recogniser
 

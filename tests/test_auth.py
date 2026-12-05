@@ -66,9 +66,9 @@ def _stub_transport(
 ) -> None:
     real_client = httpx.AsyncClient
 
-    def factory(**kwargs: object) -> httpx.AsyncClient:
-        kwargs["transport"] = httpx.MockTransport(handler)  # pyright: ignore[reportArgumentType]
-        return real_client(**kwargs)  # pyright: ignore[reportArgumentType]
+    def factory(**kwargs: Any) -> httpx.AsyncClient:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(**kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", factory)
 
@@ -278,7 +278,7 @@ async def test_the_session_poll_saves_the_moment_the_cookies_appear(
     )
     context = _FakeContext(after=3)
 
-    cookies = await session._await_session(  # pyright: ignore[reportPrivateUsage]
+    cookies = await session._await_session(
         cast(Any, context), {}, domain="jw", seconds=60
     )
 
@@ -289,14 +289,14 @@ async def test_the_session_poll_saves_the_moment_the_cookies_appear(
 
 
 async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> None:
-    from ruclogin.auth import _BrowserClosedError  # pyright: ignore[reportPrivateUsage]
+    from ruclogin.auth import _BrowserClosedError
 
     session = LoginSession(
         paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
     )
 
     with pytest.raises(_BrowserClosedError):
-        await session._await_session(  # pyright: ignore[reportPrivateUsage]
+        await session._await_session(
             cast(Any, _FakeContext(after=1, closed=True)), {}, domain="jw", seconds=60
         )
 

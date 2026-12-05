@@ -65,7 +65,7 @@ dev = [
     "pytest-asyncio>=1.1,<2",
     "pytest-httpx>=0.35,<1",
     "ruff>=0.12,<1",
-    "pyright>=1.1,<2",
+    "ty>=1.2,<2",
     "pip-audit>=2.9,<3",
 ]
 
@@ -107,11 +107,10 @@ ignore = [
     "RUF003",
 ]
 
-[tool.pyright]
-pythonVersion = "3.12"
-venvPath = "."
-venv = ".venv"
-typeCheckingMode = "strict"
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
 include = ["src", "tests"]
 
 [tool.pytest.ini_options]
