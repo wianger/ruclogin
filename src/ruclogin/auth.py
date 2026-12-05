@@ -334,12 +334,10 @@ class _LaunchPlan:
 
     @classmethod
     def from_settings(
-        cls, settings: LoginSettings, *, headless: bool | None, profile_dir: Path
+        cls, settings: LoginSettings, *, headless: bool, profile_dir: Path
     ) -> _LaunchPlan:
         browser_name = settings.browser.lower()
-        options: dict[str, Any] = {
-            "headless": settings.headless if headless is None else headless
-        }
+        options: dict[str, Any] = {"headless": headless}
         if browser_name in {"chrome", "msedge"}:
             options["channel"] = browser_name
         return cls(browser_name=browser_name, options=options, profile_dir=profile_dir)
@@ -513,7 +511,6 @@ class LoginSession:
         domain: str = "jw",
         *,
         trace: bool = False,
-        headless: bool | None = None,
         username: str = "",
         password: str = "",
         wait_for_human: bool = True,
@@ -548,7 +545,6 @@ class LoginSession:
             return await self._sign_in(
                 domain,
                 trace=trace,
-                headless=headless,
                 username=username,
                 password=password,
                 wait_for_human=wait_for_human,
@@ -559,7 +555,6 @@ class LoginSession:
         domain: str,
         *,
         trace: bool,
-        headless: bool | None,
         username: str,
         password: str,
         wait_for_human: bool,
@@ -571,13 +566,9 @@ class LoginSession:
         if not wait_for_human and not (username and password):
             msg = "没有保存学号和密码，请先运行 `ruclogin credentials`"
             raise RuntimeError(msg)
-        # `headless=False` is an explicit request for a window; anything else
-        # earns the quiet attempt first.
         # Each automatic attempt has its own budget of submissions, so there is
-        # only ever one: the window that follows it is left to the person.
-        automatic = bool(username and password)
-        if automatic and headless is not False:
-            automatic = False
+        # only ever one, out of sight: the window that follows is the person's.
+        if username and password:
             try:
                 limit = asyncio.timeout(AUTOMATIC_SIGN_IN_SECONDS)
                 try:
@@ -609,11 +600,11 @@ class LoginSession:
         return await self._sign_in_once(
             domain,
             trace=trace,
-            headless=headless,
+            headless=False,
             username=username,
             password=password,
             wait_for_human=wait_for_human,
-            automatic=automatic,
+            automatic=False,
         )
 
     async def _sign_in_once(
@@ -621,7 +612,7 @@ class LoginSession:
         domain: str,
         *,
         trace: bool,
-        headless: bool | None,
+        headless: bool,
         username: str,
         password: str,
         wait_for_human: bool,

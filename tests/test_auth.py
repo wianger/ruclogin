@@ -188,15 +188,15 @@ submitted: list[bool] = []
 
 def _record_attempts(
     monkeypatch: pytest.MonkeyPatch, outcomes: list[dict[str, str] | Exception]
-) -> list[tuple[bool | None, bool]]:
-    attempts: list[tuple[bool | None, bool]] = []
+) -> list[tuple[bool, bool]]:
+    attempts: list[tuple[bool, bool]] = []
     submitted.clear()
 
     async def fake_sign_in_once(
         _self: LoginSession,
         _domain: str,
         *,
-        headless: bool | None,
+        headless: bool,
         wait_for_human: bool,
         automatic: bool,
         **_kw: object,
@@ -236,8 +236,8 @@ async def test_a_window_opens_only_when_the_quiet_attempt_fails(
 
     await session.interactive_login(password="secret")
 
-    # Headless and alone first; then the configured window, for a person.
-    assert attempts == [(True, False), (None, True)]
+    # Headless and alone first; then a window, for a person.
+    assert attempts == [(True, False), (False, True)]
 
 
 async def test_mid_run_there_is_no_window_to_fall_back_to(
@@ -263,7 +263,7 @@ async def test_without_credentials_the_window_opens_at_once(
 
     await session.interactive_login()
 
-    assert attempts == [(None, True)]
+    assert attempts == [(False, True)]
 
 
 class _FakeContext:

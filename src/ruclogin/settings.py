@@ -13,7 +13,6 @@ class LoginSettings(BaseModel):
     username: str = ""
     password: str = Field(default="", repr=False)
     browser: str = "chromium"
-    headless: bool = False
     login_timeout_seconds: int = 300
     check_timeout_seconds: float = 15.0
 
