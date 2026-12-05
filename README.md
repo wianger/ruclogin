@@ -1,56 +1,45 @@
 # ruclogin
 
-Sign in to the RUC single sign-on and keep the authenticated session around for
-other tools to use: the academic system (`jw`) and the portal (`v`).
+登录人大统一身份认证，并保存登录状态给其他工具使用。支持教务系统（`jw`）和微人大（`v`）。
 
-## Install
+## 安装
 
-Needs Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and access to this
-private repository. As a command, or in another project:
+需要 Python 3.12 以上、[uv](https://docs.astral.sh/uv/)，以及这个私有仓库的访问权限。
 
 ```bash
-uv tool install git+https://github.com/wianger/ruclogin
-uv add git+https://github.com/wianger/ruclogin
+uv tool install git+https://github.com/wianger/ruclogin   # 作为命令安装
+uv add git+https://github.com/wianger/ruclogin            # 或在其他项目里作为依赖
 playwright install chromium
 ```
 
-Do not install `ruclogin` from PyPI: that is another project.
+不要从 PyPI 安装 `ruclogin`，那是另一个项目。
 
-## Usage
+## 用法
 
 ```bash
-ruclogin login          # sign in; asks for credentials the first time
-ruclogin check          # is the saved session still valid? read-only
-ruclogin credentials    # change the stored credentials, or set them without signing in
-ruclogin paths          # where state and config live
-ruclogin reset          # delete session state, browser profile and credentials
+ruclogin login          # 登录；第一次会询问学号和密码
+ruclogin check          # 检查保存的登录状态是否有效
+ruclogin credentials    # 修改保存的学号和密码
+ruclogin paths          # 显示配置和状态文件的位置
+ruclogin reset          # 删除登录状态、浏览器数据和学号密码
 ```
 
-`login` tries to sign in on its own: it reads the captcha with `ddddocr` and
-submits the form in a headless browser. It submits at most three guesses, never
-the same wrong password twice. When that cannot get there — an unreadable
-captcha, a second factor — a browser window opens for you to finish in; the
-session is saved the moment it becomes valid and the browser closes itself.
+`login` 先在后台自动登录：用 `ddddocr` 识别验证码，最多提交三次，密码错误时不会重试。自动登录不成功时会打开浏览器窗口，由你完成；登录成功后自动保存，浏览器自动关闭。几个工具同时登录时，只有一个去登录，其他的等它完成后直接使用它的登录状态。
 
-The student number and password are kept in the config file, which only you can
-read. Where there is no terminal to type into, `ruclogin credentials` reads them
-from `RUCLOGIN_USERNAME` and `RUCLOGIN_PASSWORD`.
+学号和密码保存在只有你能读的配置文件里。没有终端时，`ruclogin credentials` 从环境变量 `RUCLOGIN_USERNAME` 和 `RUCLOGIN_PASSWORD` 读取。
 
-Playwright's bundled Chromium is used by default; `--browser chrome` or
-`--browser msedge` uses a system install when one is there.
+默认使用 Playwright 自带的 Chromium；`--browser chrome` 或 `--browser msedge` 使用系统里装好的浏览器。
 
-## Library
+## 作为库使用
 
 ```python
 from ruclogin import LoginSession
 
 session = LoginSession()
-# The saved session if the server still accepts it, or a fresh sign-in.
+# 服务器还认可保存的登录状态就直接用，否则重新登录
 cookies = await session.ensure_session("jw")
-# Where nobody is at the computer: raises TimeoutError or RuntimeError instead of
-# opening a browser window and waiting for somebody.
+# 没人在电脑前时：失败直接抛出 TimeoutError 或 RuntimeError，不打开浏览器等人
 cookies = await session.ensure_session("v", wait_for_human=False)
 ```
 
-How the sign-in decides when to submit and when to give up is in
-[ADR-0001](docs/adr/0001-read-the-captcha.md).
+自动登录何时提交、何时放弃，见 [ADR-0001](docs/adr/0001-read-the-captcha.md)。

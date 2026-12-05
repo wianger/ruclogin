@@ -380,7 +380,7 @@ async def test_an_automatic_sign_in_that_hangs_is_given_up(
     monkeypatch.setattr(LoginSession, "_sign_in_once", hang)
     session = LoginSession(paths=LoginPaths.create(tmp_path))
 
-    with pytest.raises(TimeoutError, match="gave up"):
+    with pytest.raises(TimeoutError, match="没有登录成功"):
         await session.interactive_login(
             username="u", password="p", wait_for_human=False
         )

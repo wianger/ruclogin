@@ -27,7 +27,7 @@ def normalize_domain(domain: str) -> str:
     head = domain.split(".", maxsplit=1)[0].lower()
     if head in {"jw", "v"}:
         return head
-    msg = "domain must be one of: jw, jw.ruc.edu.cn, v, v.ruc.edu.cn"
+    msg = "domain 只能是 jw、jw.ruc.edu.cn、v 或 v.ruc.edu.cn"
     raise ValueError(msg)
 
 

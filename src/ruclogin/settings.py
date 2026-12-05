@@ -39,7 +39,7 @@ class LoginSettings(BaseSettings):
             "msedge": "msedge",
         }
         if browser not in aliases:
-            msg = "browser must be one of: chromium, chrome, msedge"
+            msg = "browser 只能是 chromium、chrome 或 msedge"
             raise ValueError(msg)
         return aliases[browser]
 

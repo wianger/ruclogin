@@ -41,7 +41,7 @@ def _has_a_terminal() -> bool:
 
 console = Console()
 app = typer.Typer(
-    help="Sign in to RUC services and keep the session for other tools.",
+    help="登录人大的系统，并保存登录状态给其他工具使用。",
     add_completion=False,
     invoke_without_command=False,
     context_settings={"help_option_names": ["-h", "--help"]},
@@ -49,10 +49,10 @@ app = typer.Typer(
 
 
 def _show_paths(paths: LoginPaths) -> None:
-    table = Table("Item", "Path")
-    table.add_row("config", str(paths.config_file))
-    table.add_row("state", str(paths.state_dir))
-    table.add_row("logs", str(paths.log_dir))
+    table = Table("项目", "路径")
+    table.add_row("配置", str(paths.config_file))
+    table.add_row("状态", str(paths.state_dir))
+    table.add_row("日志", str(paths.log_dir))
     table.add_row("jw cookies", str(paths.cookie_cache_path("jw")))
     table.add_row("jw storage_state", str(paths.storage_state_path("jw")))
     table.add_row("jw profile", str(paths.browser_profile_dir("jw")))
@@ -74,16 +74,14 @@ def _offer_to_store_credentials(paths: LoginPaths) -> None:
     if (username and password) or not _has_a_terminal():
         return
     console.print(
-        "[bold]No credentials stored.[/bold] With them, signing in happens on "
-        "its own -- including the captcha -- and a session that expires during "
-        "a run can be renewed without you.\n"
-        "[dim]Press Enter at either prompt to skip and sign in at the browser "
-        "instead.[/dim]"
+        "[bold]还没有保存学号和密码。[/bold]保存后可以自动登录（包括识别验证码），"
+        "运行中登录过期也能自动重新登录。\n"
+        "[dim]直接按回车可以跳过，改为在浏览器里手动登录。[/dim]"
     )
-    name = username or typer.prompt("Student number", default="", show_default=False)
+    name = username or typer.prompt("学号", default="", show_default=False)
     if not name:
         return
-    secret = typer.prompt("Password", hide_input=True, default="", show_default=False)
+    secret = typer.prompt("密码", hide_input=True, default="", show_default=False)
     if not secret:
         return
     update_username_and_password(name, secret, paths=paths)
@@ -92,29 +90,29 @@ def _offer_to_store_credentials(paths: LoginPaths) -> None:
 @app.command()
 def login(
     domain: Annotated[
-        str, typer.Option("--domain", help="jw (academic system) or v (portal).")
+        str, typer.Option("--domain", help="jw（教务系统）或 v（微人大）。")
     ] = "jw",
     trace: Annotated[
-        bool, typer.Option("--trace", help="Record a Playwright trace for debugging.")
+        bool, typer.Option("--trace", help="保存 Playwright 跟踪记录，用于排查问题。")
     ] = False,
     username: Annotated[
         str | None,
-        typer.Option("--username", help="Save this username before signing in."),
+        typer.Option("--username", help="登录前先保存这个学号。"),
     ] = None,
     password: Annotated[
         str | None,
-        typer.Option("--password", help="Save this password before signing in."),
+        typer.Option("--password", help="登录前先保存这个密码。"),
     ] = None,
     browser: Annotated[
         str | None,
-        typer.Option("--browser", help="chromium (bundled), chrome or msedge."),
+        typer.Option("--browser", help="chromium（自带）、chrome 或 msedge。"),
     ] = None,
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="Use a self-contained state directory."),
+        typer.Option("--config-dir", help="使用单独的状态目录。"),
     ] = None,
 ) -> None:
-    """Sign in through the browser and save the session."""
+    """登录并保存登录状态。"""
     sign_in(
         LoginPaths.create(config_dir),
         domain=domain,
@@ -157,18 +155,16 @@ def sign_in(
 def credentials(
     username: Annotated[
         str | None,
-        typer.Option("--username", help="Student number. Prompted for if omitted."),
+        typer.Option("--username", help="学号，不填会提示输入。"),
     ] = None,
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="Use a self-contained state directory."),
+        typer.Option("--config-dir", help="使用单独的状态目录。"),
     ] = None,
 ) -> None:
-    """Store the username and password that automatic sign-in uses.
+    """保存自动登录用的学号和密码。
 
-    Without these, signing in is always a person at a browser -- which is fine
-    until a session expires in the middle of an unattended run. They are kept in
-    the config file, which only you can read.
+    保存在只有你能读的配置文件里。
     """
     paths = LoginPaths.create(config_dir)
     paths.ensure()
@@ -179,23 +175,21 @@ def credentials(
         # instant it is opened, and the reason has to be said out loud or the
         # only clue is a one-word abort.
         console.print(
-            "[red]No terminal to ask on.[/red] Run this in a terminal, or set "
-            f"{USERNAME_VARIABLE} and {PASSWORD_VARIABLE} in the environment.\n"
-            "[dim]Prefer the terminal: a password passed any other way tends to "
-            "end up in a shell history or a log.[/dim]"
+            "[red]当前没有终端可以输入。[/red]请在终端里运行，或者设置环境变量 "
+            f"{USERNAME_VARIABLE} 和 {PASSWORD_VARIABLE}。\n"
+            "[dim]建议在终端里输入：用其他方式传密码，容易留在命令历史或日志里。[/dim]"
         )
         raise typer.Exit(1)
-    name = name or typer.prompt("Student number")
-    password = password or typer.prompt("Password", hide_input=True)
+    name = name or typer.prompt("学号")
+    password = password or typer.prompt("密码", hide_input=True)
     update_username_and_password(
         name,
         password,
         paths=paths,
     )
-    console.print(f"Saved credentials for [bold]{name}[/bold].")
+    console.print(f"已保存 [bold]{name}[/bold] 的学号和密码。")
     console.print(
-        "[dim]`ruclogin login` will now try to sign in on its own, and fall "
-        "back to the browser if it cannot.[/dim]"
+        "[dim]之后 `ruclogin login` 会先尝试自动登录，不成功再打开浏览器。[/dim]"
     )
 
 
@@ -203,24 +197,24 @@ def credentials(
 def paths(
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="Use a self-contained state directory."),
+        typer.Option("--config-dir", help="使用单独的状态目录。"),
     ] = None,
 ) -> None:
-    """Show where the session state and config live."""
+    """显示登录状态和配置文件的位置。"""
     _show_paths(LoginPaths.create(config_dir))
 
 
 @app.command()
 def check(
     domain: Annotated[
-        str, typer.Option("--domain", help="jw (academic system) or v (portal).")
+        str, typer.Option("--domain", help="jw（教务系统）或 v（微人大）。")
     ] = "jw",
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="Use a self-contained state directory."),
+        typer.Option("--config-dir", help="使用单独的状态目录。"),
     ] = None,
 ) -> None:
-    """Verify the saved session is still valid."""
+    """检查保存的登录状态是否还有效。"""
     paths = LoginPaths.create(config_dir)
     settings = load_settings(paths)
     session = LoginSession(paths=paths, settings=settings)
@@ -228,32 +222,29 @@ def check(
     if result.state is SessionState.UNREACHABLE:
         # "Sign in again" is the wrong advice when the check never got an
         # answer: the saved session was not given a chance to prove itself.
-        console.print(
-            "[red]Could not reach the server to verify the session; "
-            "check the network and try again.[/red]"
-        )
+        console.print("[red]连不上服务器，没法检查登录状态，请检查网络后重试。[/red]")
         raise typer.Exit(2)
     if result.state is SessionState.EXPIRED:
-        console.print("[red]Not signed in. Run `ruclogin login` first.[/red]")
+        console.print("[red]未登录，请先运行 `ruclogin login`。[/red]")
         raise typer.Exit(1)
-    console.print(result.message or "Session accepted by the server.")
+    console.print(result.message or "登录状态有效。")
 
 
 @app.command("reset")
 def reset_command(
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="Use a self-contained state directory."),
+        typer.Option("--config-dir", help="使用单独的状态目录。"),
     ] = None,
 ) -> None:
-    """Delete the saved session, browser profile and credentials."""
+    """删除保存的登录状态、浏览器数据和学号密码。"""
     _reset(LoginPaths.create(config_dir))
 
 
 def _reset(paths: LoginPaths) -> None:
     LoginSession(paths=paths).reset()
     clear_credentials(paths)
-    console.print("Saved session state and credentials removed.")
+    console.print("已删除登录状态和学号密码。")
 
 
 async def _check(session: LoginSession, domain: str, timeout: float) -> CookieCheck:
@@ -279,10 +270,7 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
     message = await check_cookies_async(
         cookies, domain, timeout=settings.check_timeout_seconds
     )
-    console.print(
-        message
-        or "Session saved, but the verification endpoint returned nothing usable."
-    )
+    console.print(message or "已保存登录状态，但检查接口没有返回可用的信息。")
 
 
 # Failures a user can act on: a bad config file, an unreachable server, a

@@ -41,13 +41,13 @@ def test_check_reports_the_signed_in_user(
     )
 
     async def signed_in(*_args: object, **_kwargs: object) -> CookieCheck:
-        return CookieCheck(state=SessionState.VALID, message="Signed in as somebody")
+        return CookieCheck(state=SessionState.VALID, message="已登录：某人")
 
     monkeypatch.setattr(cli_module, "check_cookies_detailed", signed_in)
     result = CliRunner().invoke(app, ["check", *_args(tmp_path)])
 
     assert result.exit_code == 0
-    assert "Signed in as somebody" in result.output
+    assert "已登录：某人" in result.output
 
 
 def test_reset_clears_the_saved_session(tmp_path: Path) -> None:
@@ -100,7 +100,7 @@ def test_credentials_says_why_it_cannot_ask_without_a_terminal(
     )
 
     assert result.exit_code == 1
-    assert "No terminal" in result.output
+    assert "没有终端" in result.output
     assert "RUCLOGIN_PASSWORD" in result.output
 
 

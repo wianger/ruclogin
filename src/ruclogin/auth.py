@@ -234,12 +234,12 @@ async def _try_automatic_login(
             return False
         await asyncio.sleep(1.5)
         if await signed_in():
-            LOGGER.info("Signed in automatically on attempt %s.", attempt + 1)
+            LOGGER.info("第 %s 次自动登录成功。", attempt + 1)
             return True
         refusal = classify_refusal(await _refusal_text(page))
         if refusal is not Refusal.CAPTCHA:
             LOGGER.warning(
-                "Automatic sign-in was refused (%s); leaving it to you.",
+                "自动登录被拒绝（%s），改为手动登录。",
                 refusal.value,
             )
             return False
@@ -278,8 +278,7 @@ async def _launch_persistent_context(
             raise
         if announce_fallback:
             voice.say(
-                f"Browser channel {browser_name!r} is unavailable; "
-                "falling back to Playwright's bundled Chromium."
+                f"找不到浏览器 {browser_name!r}，改用 Playwright 自带的 Chromium。"
             )
         fallback_options = dict(launch_options)
         fallback_options.pop("channel", None)
@@ -449,14 +448,13 @@ def _describe(body: Mapping[str, Any], domain: str) -> str:
     """Who is signed in. A new student has no grades, and so no row to read."""
     rows = cast(list[dict[str, Any]], body.get("data") or [])
     if not rows:
-        return "Signed in"
+        return "已登录"
     if domain == "v":
-        return f"Signed in as {rows[-1]['departmentname']} {rows[-1]['username']}"
+        return f"已登录：{rows[-1]['departmentname']} {rows[-1]['username']}"
     row = rows[0]
     return (
-        f"Signed in as {row['ndzy_name']} {row['xs_name']} -- {row['sdxf']} credits "
-        f"over {row['countnum']} courses, GPA {row['pjxfjd']}, ranked {row['pm']} in "
-        "the major"
+        f"已登录：{row['ndzy_name']} {row['xs_name']}，{row['countnum']} 门课 "
+        f"{row['sdxf']} 学分，绩点 {row['pjxfjd']}，专业排名 {row['pm']}"
     )
 
 
@@ -539,7 +537,7 @@ class LoginSession:
         if not password:
             _, password = get_username_and_password(self.paths, self.settings)
         if not wait_for_human and not (username and password):
-            msg = "no credentials saved; run `ruclogin credentials`"
+            msg = "没有保存学号和密码，请先运行 `ruclogin credentials`"
             raise RuntimeError(msg)
         # `headless=False` is an explicit request for a window; anything else
         # earns the quiet attempt first.
@@ -559,14 +557,14 @@ class LoginSession:
                 except TimeoutError:
                     if not limit.expired():
                         raise
-                    msg = f"gave up after {AUTOMATIC_SIGN_IN_SECONDS:.0f} seconds"
+                    msg = f"{AUTOMATIC_SIGN_IN_SECONDS:.0f} 秒内没有登录成功"
                     raise TimeoutError(msg) from None
             except (TimeoutError, RuntimeError) as exc:
                 if not wait_for_human:
                     raise
                 self._speaker.say(
-                    f"[yellow]Automatic sign-in did not get there ({exc}).[/yellow] "
-                    "Opening a browser window to finish in."
+                    f"[yellow]自动登录没有成功（{exc}）。[/yellow]"
+                    "打开浏览器窗口，请在里面完成登录。"
                 )
         return await self._sign_in_once(
             domain,
@@ -618,13 +616,9 @@ class LoginSession:
                     )
                     if not solved and wait_for_human:
                         self._speaker.say(
-                            "[bold]Complete the single sign-on in the browser "
-                            "window.[/bold]\n"
-                            "Automatic sign-in did not get there, so the captcha, "
-                            "and any QR code or second factor, are yours. The "
-                            "session is saved the moment it becomes valid -- there "
-                            "is nothing to confirm here, and the browser closes on "
-                            "its own."
+                            "[bold]请在浏览器窗口里完成统一身份认证。[/bold]\n"
+                            "自动登录没有成功，验证码、扫码或二次验证需要你来完成。"
+                            "登录成功后会自动保存，浏览器也会自动关闭，这里不用再确认。"
                         )
                     cookies = await self._await_session(
                         context,
@@ -644,16 +638,14 @@ class LoginSession:
                 )
                 if not cookies:
                     msg = (
-                        "The browser was closed before a valid session could "
-                        "be read. SESSION/token are session cookies and do "
-                        "not survive it. Re-run `ruclogin login` and let the "
-                        "browser close itself once you are signed in."
+                        "登录完成前浏览器就被关掉了，没能保存登录状态。"
+                        "请重新运行 `ruclogin login`，登录后等浏览器自动关闭。"
                     )
                     raise RuntimeError(msg) from None
             except PlaywrightError as exc:
                 # The network or the browser, not a bug: callers expect a
                 # sign-in that did not finish to be one of these.
-                msg = f"The sign-on page did not open ({exc.message.splitlines()[0]})"
+                msg = f"登录页面打不开（{exc.message.splitlines()[0]}）"
                 raise RuntimeError(msg) from exc
         return cookies
 
@@ -686,7 +678,7 @@ class LoginSession:
                 trace_path = self.paths.trace_path(f"ruclogin-{domain}")
                 with suppress(PlaywrightError):
                     await context.tracing.stop(path=str(trace_path))
-                    self._speaker.say(f"Playwright trace saved to {trace_path}")
+                    self._speaker.say(f"Playwright 跟踪记录已保存到 {trace_path}")
             with suppress(PlaywrightError):
                 await context.close()
 
@@ -706,7 +698,7 @@ class LoginSession:
         out of *seconds* raises `TimeoutError`.
         """
         deadline = time.monotonic() + seconds
-        with self._speaker.status("Waiting for sign-in...") as status:
+        with self._speaker.status("等待登录……") as status:
             while time.monotonic() < deadline:
                 try:
                     cookies = await _session_cookies(context, captured)
@@ -716,9 +708,9 @@ class LoginSession:
                     await self._save(context, domain, cookies)
                     return cookies
                 remaining = int(deadline - time.monotonic())
-                status.update(f"Waiting for sign-in... ({remaining}s before timeout)")
+                status.update(f"等待登录……（还剩 {remaining} 秒）")
                 await asyncio.sleep(1)
-        msg = "Timed out waiting for sign-in to complete in the browser."
+        msg = "等待浏览器里完成登录超时。"
         raise TimeoutError(msg)
 
     async def _save(

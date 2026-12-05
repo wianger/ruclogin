@@ -30,6 +30,6 @@ def test_an_unknown_login_key_is_an_error(tmp_path: Path) -> None:
     paths = LoginPaths.create(tmp_path)
     paths.ensure()
     paths.config_file.write_text("[login]\nbrowsers = 'chrome'\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="Unknown setting") as caught:
+    with pytest.raises(ValueError, match="不认识的设置") as caught:
         load_settings(paths)
     assert "browsers" in str(caught.value)

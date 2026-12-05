@@ -58,7 +58,7 @@ def _settings_error(
     if unknown:
         known = ", ".join(model.model_fields)
         return ValueError(
-            f"Unknown setting(s) {', '.join(unknown)} in {config_file}. "
-            f"Remove or rename them. Known settings: {known}"
+            f"{config_file} 里有不认识的设置：{', '.join(unknown)}。"
+            f"请删除或改名。可用的设置：{known}"
         )
-    return ValueError(f"Invalid settings in {config_file}:\n{exc}")
+    return ValueError(f"{config_file} 里的设置有误：\n{exc}")
