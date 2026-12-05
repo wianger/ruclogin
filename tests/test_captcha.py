@@ -85,11 +85,17 @@ def test_a_captcha_complaint_is_worth_another_go() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["用户名或密码错误", "密码错误次数过多，账号已锁定", "账号已冻结"],
+    ["用户名或密码错误", "账号不存在"],
 )
 def test_a_credential_complaint_is_never_retried(text: str) -> None:
     """Repeated wrong-password submissions are what lock an account."""
     assert classify_refusal(text) is Refusal.CREDENTIALS
+
+
+@pytest.mark.parametrize("text", ["密码错误次数过多，账号已锁定", "账号已冻结"])
+def test_a_locked_account_is_not_a_wrong_password(text: str) -> None:
+    """A new password would not help; asking for one only adds submissions."""
+    assert classify_refusal(text) is Refusal.LOCKED
 
 
 @pytest.mark.parametrize("text", ["", "系统维护中", "something new"])

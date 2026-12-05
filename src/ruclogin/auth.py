@@ -235,6 +235,15 @@ class WrongPasswordError(RuntimeError):
         super().__init__("学号或密码错误，请修改保存的学号和密码后再登录")
 
 
+class AccountLockedError(RuntimeError):
+    """The page said the account is locked or frozen."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "账号已被锁定或冻结，期间再登录只会延长锁定，请稍后再试或联系学校"
+        )
+
+
 async def _try_automatic_login(
     page: Page,
     *,
@@ -266,6 +275,8 @@ async def _try_automatic_login(
             LOGGER.info("第 %s 次自动登录成功。", attempt + 1)
             return True
         refusal = classify_refusal(await _refusal_text(page))
+        if refusal is Refusal.LOCKED:
+            raise AccountLockedError
         if refusal is Refusal.CREDENTIALS:
             raise WrongPasswordError
         if refusal is not Refusal.CAPTCHA:
@@ -578,7 +589,7 @@ class LoginSession:
                         raise
                     msg = f"{AUTOMATIC_SIGN_IN_SECONDS:.0f} 秒内没有登录成功"
                     raise TimeoutError(msg) from None
-            except WrongPasswordError:
+            except (WrongPasswordError, AccountLockedError):
                 # A window would only invite the same password again.
                 raise
             except (TimeoutError, RuntimeError) as exc:

@@ -38,6 +38,8 @@ class Refusal(Enum):
     """The code was wrong or stale. Free to try again: nothing was spent."""
     CREDENTIALS = "credentials"
     """The username or password was wrong. Never try that again automatically."""
+    LOCKED = "locked"
+    """The account is locked or frozen. Any submission now only prolongs it."""
     UNKNOWN = "unknown"
     """Something else. Treated as fatal, deliberately -- see `classify_refusal`."""
 
@@ -45,7 +47,8 @@ class Refusal(Enum):
 # Verbatim fragments of the page's own refusal text. Only a positively
 # recognised captcha complaint is worth another submission.
 _CAPTCHA_MARKERS = ("验证码",)
-_CREDENTIAL_MARKERS = ("密码", "用户名", "账号", "锁定", "冻结")
+_LOCKED_MARKERS = ("锁定", "冻结")
+_CREDENTIAL_MARKERS = ("密码", "用户名", "账号")
 
 
 def classify_refusal(alert_text: str) -> Refusal:
@@ -57,6 +60,9 @@ def classify_refusal(alert_text: str) -> Refusal:
     text = alert_text.strip()
     if not text:
         return Refusal.UNKNOWN
+    # Before the credential markers: "密码错误次数过多，账号已锁定" names both.
+    if any(marker in text for marker in _LOCKED_MARKERS):
+        return Refusal.LOCKED
     if any(marker in text for marker in _CREDENTIAL_MARKERS):
         return Refusal.CREDENTIALS
     if any(marker in text for marker in _CAPTCHA_MARKERS):

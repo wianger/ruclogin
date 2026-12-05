@@ -1,5 +1,6 @@
 from .auth import (
     AUTOMATIC_SIGN_IN_SECONDS,
+    AccountLockedError,
     CookieCheck,
     LoginSession,
     MissingCredentialsError,
@@ -14,6 +15,7 @@ from .voice import ConsoleVoice, Status, Voice
 
 __all__ = [
     "AUTOMATIC_SIGN_IN_SECONDS",
+    "AccountLockedError",
     "ConsoleVoice",
     "CookieCheck",
     "LoginSession",

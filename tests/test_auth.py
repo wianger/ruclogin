@@ -434,6 +434,19 @@ async def test_a_wrong_password_stops_at_once(
     assert len(attempts) == 1
 
 
+async def test_a_locked_account_stops_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No window either: any submission while locked prolongs the lock."""
+    from ruclogin import AccountLockedError
+
+    session = _session_with_credentials(tmp_path)
+    attempts = _record_attempts(monkeypatch, [AccountLockedError()])
+    with pytest.raises(AccountLockedError, match="锁定"):
+        await session.interactive_login(password="secret")
+    assert len(attempts) == 1
+
+
 async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
     """A broken file reads as no session, not as a JSON error on every sign-in."""
     paths = LoginPaths.create(tmp_path)
