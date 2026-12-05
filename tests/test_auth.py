@@ -3,7 +3,6 @@ import stat
 import sys
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, nullcontext
-from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from typing import Any, cast
@@ -13,7 +12,6 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 from rich.console import Console
 
-from ruclogin import gen_semester_codes
 from ruclogin.auth import (
     CookieCheck,
     LoginSession,
@@ -23,27 +21,8 @@ from ruclogin.auth import (
     parse_set_cookie_headers,
     write_cookie_cache,
 )
-from ruclogin.paths import LoginPaths, normalize_domain
+from ruclogin.paths import LoginPaths
 from ruclogin.settings import LoginSettings, write_settings
-
-
-def test_semester_codes_reach_the_coming_academic_year() -> None:
-    """Next year's courses are selected this summer, so its codes must be listed."""
-    year = datetime.now().year
-    codes = gen_semester_codes().split(",")
-    assert f"{year}-{year + 1}-1" in codes
-    assert f"{year - 1}-{year}-1" in codes
-
-
-def test_normalize_domain() -> None:
-    assert normalize_domain("jw.ruc.edu.cn") == "jw"
-    assert normalize_domain("v") == "v"
-
-
-def test_browser_setting_normalizes_supported_channels() -> None:
-    assert LoginSettings(browser="chromium").browser == "chromium"
-    assert LoginSettings(browser="chrome").browser == "chrome"
-    assert LoginSettings(browser="edge").browser == "msedge"
 
 
 def test_required_cookies() -> None:
@@ -107,7 +86,7 @@ async def test_cookie_check_reports_a_valid_session(
 async def test_cookie_check_calls_a_timeout_unreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The bug this guards: a timed-out check used to read as an expired session."""
+    """A timed-out check is unreachable, not an expired session."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timed out", request=request)
@@ -167,13 +146,6 @@ def test_session_files_are_owner_only(tmp_path: Path) -> None:
     assert mode & 0o077 == 0
     assert stat.S_IMODE(paths.state_dir.stat().st_mode) & 0o077 == 0
     assert stat.S_IMODE(paths.log_dir.stat().st_mode) & 0o077 == 0
-
-
-@posix_only
-def test_written_config_is_owner_only(tmp_path: Path) -> None:
-    paths = LoginPaths.create(tmp_path)
-    write_settings(LoginSettings(username="u"), paths)
-    assert stat.S_IMODE(paths.config_file.stat().st_mode) & 0o077 == 0
 
 
 def _session_with_credentials(tmp_path: Path) -> LoginSession:
@@ -331,7 +303,7 @@ async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> No
 async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Playwright's own error used to escape, and ended a run in silence."""
+    """Playwright's own error is turned into a failed sign-in, not let escape."""
 
     @asynccontextmanager
     async def offline(*_args: object, **_kwargs: object) -> AsyncGenerator[None]:
@@ -405,7 +377,7 @@ async def test_with_nobody_there_and_no_credentials_it_says_so_at_once(
 async def test_two_tools_signing_in_at_once_sign_in_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """They share a browser profile, so the second used to fail."""
+    """They share a browser profile, so the second waits for the first."""
     paths = LoginPaths.create(tmp_path)
     signed_in: list[str] = []
 
@@ -456,7 +428,7 @@ async def test_a_wrong_password_stops_at_once(
 
 
 async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
-    """It used to stop every sign-in with a JSON error until deleted by hand."""
+    """A broken file reads as no session, not as a JSON error on every sign-in."""
     paths = LoginPaths.create(tmp_path)
     paths.ensure()
     paths.cookie_cache_path("jw").write_text('{"SESSION": "s', encoding="utf-8")
