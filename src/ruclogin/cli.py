@@ -66,10 +66,7 @@ def _show_paths(paths: LoginPaths) -> None:
 def _offer_to_store_credentials(paths: LoginPaths) -> None:
     """Ask for credentials once, if there are none and someone is there to ask.
 
-    Signing in needs them, and a first run should not be a scavenger hunt for a
-    second command: this is the moment the user is already thinking about
-    signing in. Skippable, because signing in by hand at the browser remains a
-    perfectly good answer.
+    Skippable: signing in by hand in the browser still works.
     """
     username, password = get_username_and_password(paths)
     if (username and password) or not _has_a_terminal():
@@ -134,11 +131,7 @@ def sign_in(
     trace: bool = False,
     browser: str | None = None,
 ) -> None:
-    """Everything `ruclogin login` does, for another CLI to offer as its own.
-
-    `rucourse login` is this with `rucourse`'s own login directory, so a
-    user of that tool never has to know there is a second one.
-    """
+    """Everything `ruclogin login` does, for another CLI (`rucourse`) to reuse."""
     if browser:
         settings = load_settings(paths, {"browser": browser.lower()})
         write_settings(settings, paths)
@@ -167,9 +160,6 @@ def credentials(
     name = username or os.environ.get(USERNAME_VARIABLE, "")
     password = os.environ.get(PASSWORD_VARIABLE, "")
     if not (name and password) and not _has_a_terminal():
-        # Not "Aborted." A prompt with no terminal to prompt at reaches EOF the
-        # instant it is opened, and the reason has to be said out loud or the
-        # only clue is a one-word abort.
         console.print(
             "[red]当前没有终端可以输入。[/red]请在终端里运行，或者设置环境变量 "
             f"{USERNAME_VARIABLE} 和 {PASSWORD_VARIABLE}。\n"
@@ -258,8 +248,7 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
         try:
             cookies = await session.interactive_login(domain=domain, trace=trace)
         except WrongPasswordError as exc:
-            # The one place to put a new password in, now that it is not an
-            # option: here, typed, where it stays out of the shell history.
+            # Typed at a prompt, so the new password stays out of shell history.
             if not _has_a_terminal():
                 raise
             console.print(f"[red]{exc}[/red]请重新输入。")
@@ -269,10 +258,8 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
             )
     except RuntimeError as exc:
         console.print(f"[red]{exc}[/red]")
-        # SystemExit, not typer.Exit: this is outside Click's runtime, which is
-        # what turns a typer.Exit into an exit code. Raised here it simply
-        # escapes, and the traceback it prints is the exact thing this function
-        # exists to prevent.
+        # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
+        # escapes with a traceback.
         raise SystemExit(1) from None
     message = await check_cookies_async(
         cookies, domain, timeout=settings.check_timeout_seconds
@@ -291,8 +278,6 @@ def entry_point() -> None:
         app()
     except EXPECTED_FAILURES as exc:
         console.print(f"[red]{exc}[/red]")
-        # SystemExit, not typer.Exit: this is outside Click's runtime, which is
-        # what turns a typer.Exit into an exit code. Raised here it simply
-        # escapes, and the traceback it prints is the exact thing this function
-        # exists to prevent.
+        # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
+        # escapes with a traceback.
         raise SystemExit(1) from None

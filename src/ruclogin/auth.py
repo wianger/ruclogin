@@ -181,17 +181,12 @@ CAPTCHA_IMAGE = "xpath=/html/body/div/form/div[7]/img"
 LOGIN_BUTTON = "xpath=/html/body/div/form/div[12]/button"
 LOGIN_ALERT = "xpath=/html/body/div/form/div[11]"
 
-# How many *guesses* may be submitted. Small on purpose, and nothing like the
-# twenty the original tool allowed: a misread costs nothing because the image
-# is simply refreshed and read again, whereas a submission is the only thing
-# that is ever counted against an account.
+# Submissions are what count against an account, so keep them few; misreads
+# are refreshed for free instead.
 MAX_SUBMISSIONS = 3
-# How many times to ask for a fresh image while looking for a readable one.
-# Free -- it is a client-side click -- so the only cost of a high number is
-# seconds.
+# Fresh images to try while looking for a readable one; a refresh is free.
 MAX_REFRESHES = 20
-# Long enough for cookies to settle after an automatic sign-in, and no longer.
-# Nothing waits for a person on this path -- see `wait_for_human`.
+# Long enough for cookies to settle after an automatic sign-in.
 SETTLE_SECONDS = 8.0
 # What an attempt with nobody to finish it may take in all.
 AUTOMATIC_SIGN_IN_SECONDS = 60.0
@@ -200,7 +195,7 @@ AUTOMATIC_SIGN_IN_SECONDS = 60.0
 async def _read_a_code(page: Page, reader: CaptchaReader) -> str | None:
     """Refresh the captcha until it reads as a code, or give up.
 
-    Never submits anything: this is the free half of the loop.
+    Never submits anything.
     """
     for _ in range(MAX_REFRESHES):
         try:
@@ -215,7 +210,6 @@ async def _read_a_code(page: Page, reader: CaptchaReader) -> str | None:
         if code is not None:
             return code
         with suppress(PlaywrightError):
-            # A new image, at no cost and against nobody's counter.
             await page.locator(CAPTCHA_IMAGE).first.click(timeout=2_000)
             await asyncio.sleep(0.2)
     return None
@@ -244,10 +238,8 @@ async def _try_automatic_login(
 ) -> bool:
     """Fill the form and submit, at most `MAX_SUBMISSIONS` times.
 
-    Retries only a refusal the page positively identifies as the captcha. A
-    wrong password is never submitted twice, and neither is a complaint we do
-    not recognise -- guessing "probably the captcha" when the page said
-    something else is exactly how an account ends up locked.
+    Retries only a refusal the page identifies as the captcha; anything else
+    is never resubmitted, since repeated wrong passwords lock the account.
     """
     if not username or not password:
         return False
@@ -379,14 +371,10 @@ async def _has_session(
 
 
 class SessionState(Enum):
-    """What a session check found. Exactly one of these is true.
+    """What a session check found.
 
-    This used to be three fields -- ``message``, ``reachable`` and a ``valid``
-    derived from whether the message was None -- which callers decoded by
-    implication, differently in each place. The distinction that matters is
-    between EXPIRED and UNREACHABLE: a timeout looks exactly like a dead
-    session to anyone reading ``message is None``, and acting on it by forcing
-    a sign-in opens a browser mid-run over a network blip.
+    UNREACHABLE is not EXPIRED: forcing a sign-in over a network blip would
+    open a browser mid-run.
     """
 
     VALID = "valid"
@@ -517,20 +505,10 @@ class LoginSession:
     ) -> dict[str, str]:
         """Sign in, automatically where possible and by hand where not.
 
-        With credentials, the automatic attempt runs first in a headless
-        browser: nobody needs to see a form fill itself in, and nothing should
-        pop up in the middle of a run. Only when that does not get there --
-        an unreadable captcha, a second factor -- and somebody may be waited
-        for, does a window open for them to finish in.
-
-        Pass ``wait_for_human=False`` from inside a run. Waiting five minutes
-        for somebody to solve a captcha is the right thing to do when they
-        asked to sign in and are sitting there; in the middle of an unattended
-        night it is five minutes of not sending requests, followed by the same
-        failure. On that path the automatic attempt is the whole of it.
-
-        One tool signs in at a time, because they share a browser profile; the
-        others wait for it, and take the session it got.
+        With credentials, a headless automatic attempt runs first; only if it
+        fails and ``wait_for_human`` is true does a window open for the person.
+        Pass ``wait_for_human=False`` from unattended runs. One tool signs in at
+        a time since they share a browser profile; the others take its session.
         """
         domain = normalize_domain(domain)
         before = await self.saved_session(domain)
@@ -573,8 +551,8 @@ class LoginSession:
         if not wait_for_human and not (username and password):
             msg = "没有保存学号和密码，请先运行 `ruclogin credentials`"
             raise RuntimeError(msg)
-        # Each automatic attempt has its own budget of submissions, so there is
-        # only ever one, out of sight: the window that follows is the person's.
+        # Only one automatic attempt, since each has its own submission budget;
+        # the window that follows is the person's.
         if username and password:
             try:
                 limit = asyncio.timeout(AUTOMATIC_SIGN_IN_SECONDS)
@@ -646,10 +624,6 @@ class LoginSession:
                     )
                     await page.goto(_login_url(domain), wait_until="domcontentloaded")
                     await _try_prefill(page, username, password)
-                    # Tried first, and it usually finishes before anyone has
-                    # looked at the window. When it does not -- an unreadable
-                    # captcha, a refusal that is not the captcha's fault -- the
-                    # browser is already open and waiting.
                     solved = automatic and await _try_automatic_login(
                         page,
                         username=username,
@@ -714,9 +688,7 @@ class LoginSession:
         try:
             yield context
         finally:
-            # The window may already be gone -- that is one of the ways of
-            # saying "done" -- so neither the trace nor the close may assume
-            # it is there.
+            # The person may have closed the window already.
             if trace:
                 trace_path = self.paths.trace_path(f"ruclogin-{domain}")
                 with suppress(PlaywrightError):
@@ -735,10 +707,8 @@ class LoginSession:
     ) -> dict[str, str]:
         """Poll until the cookies say we are signed in, then save them.
 
-        The session is detected by polling, so there is no Enter to press:
-        anything the user has to do twice is a step worth deleting. A browser
-        that disappears under the poll raises `_BrowserClosedError`; running
-        out of *seconds* raises `TimeoutError`.
+        A browser that disappears raises `_BrowserClosedError`; running out of
+        *seconds* raises `TimeoutError`.
         """
         deadline = time.monotonic() + seconds
         with self._speaker.status("等待登录……") as status:
@@ -803,8 +773,7 @@ class LoginSession:
     async def saved_session(self, domain: str = "v") -> dict[str, str] | None:
         """The session on disk, if there is a usable one. Never signs in.
 
-        For read-only callers such as `check`: popping up a browser window is
-        a surprising answer to "am I signed in?".
+        For read-only callers such as `check`.
         """
         domain = normalize_domain(domain)
         for cookies in [

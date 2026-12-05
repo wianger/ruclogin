@@ -1,8 +1,4 @@
-"""Academic-year codes and labels.
-
-Nothing here touches authentication; it lives beside it only because the
-academic system speaks in these codes.
-"""
+"""Academic-year codes and labels."""
 
 from __future__ import annotations
 
@@ -12,8 +8,8 @@ from datetime import datetime
 def gen_semester_codes() -> str:
     """Semester codes worth asking about, oldest first.
 
-    Reaches one academic year past the current one: courses for the coming year
-    are selected in the summer before it, which is exactly when this runs.
+    Reaches one year past the current one: courses for the coming year are
+    selected in the summer before it.
     """
     now_year = datetime.now().year
     codes = [

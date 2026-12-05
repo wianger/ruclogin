@@ -7,9 +7,7 @@ from typing import Protocol, cast
 
 LOGGER = logging.getLogger("ruclogin")
 
-# The single sign-on's captcha is always four alphanumerics. Anything else the
-# reader produces is a misread, and the cheapest thing to do with a misread is
-# throw it away -- see `CaptchaReader`.
+# The sign-on captcha is always four alphanumerics; anything else is a misread.
 CODE_LENGTH = 4
 
 
@@ -53,11 +51,8 @@ _CREDENTIAL_MARKERS = ("密码", "用户名", "账号", "锁定", "冻结")
 def classify_refusal(alert_text: str) -> Refusal:
     """Read the page's complaint, erring towards stopping.
 
-    Only a recognised captcha complaint returns `CAPTCHA`, and only `CAPTCHA`
-    is ever retried. Anything unrecognised counts as fatal on purpose: the
-    thing that locks an account is submitting a wrong password repeatedly, and
-    a classifier that guesses "probably the captcha" when it does not know is
-    precisely how that happens.
+    Only a recognised captcha complaint is retryable. Anything unrecognised is
+    fatal on purpose: resubmitting a wrong password is what locks an account.
     """
     text = alert_text.strip()
     if not text:
@@ -72,12 +67,8 @@ def classify_refusal(alert_text: str) -> Refusal:
 class CaptchaReader:
     """Reads the four characters out of a captcha image.
 
-    Two budgets, and the difference between them is the whole design. Reading
-    an image and asking for a fresh one are free and unlimited-ish: nothing is
-    submitted, nothing is counted against the account. *Submitting* a guess is
-    what costs something. So a misread is never submitted -- the image is
-    simply refreshed and read again -- and the caller's small submission budget
-    is spent only on guesses that at least have the right shape.
+    Refreshing and reading are free; only submitting counts against the
+    account. So a misread is never submitted, only refreshed and read again.
     """
 
     def __init__(self, recogniser: Recogniser | None = None) -> None:
@@ -86,9 +77,8 @@ class CaptchaReader:
     @property
     def recogniser(self) -> Recogniser:
         if self._recogniser is None:
-            # Imported here, not at module scope: it drags in onnxruntime, and
-            # a command that only reads a saved session should not pay for a
-            # machine-learning runtime to start up.
+            # Lazy: it pulls in onnxruntime, which commands that only read a
+            # saved session should not pay for.
             import ddddocr  # pyright: ignore[reportMissingTypeStubs]
 
             self._recogniser = cast(

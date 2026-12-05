@@ -1,9 +1,4 @@
-"""One TOML table into one pydantic settings model, with a readable error.
-
-Both packages keep their settings this way; the loading is the same, and
-so is the error a person needs when a key in the file is wrong -- which
-key, in which file -- rather than pydantic's report of a field.
-"""
+"""Load one TOML table into a pydantic model, with an error naming key and file."""
 
 from __future__ import annotations
 
@@ -36,8 +31,7 @@ def build[SettingsT: BaseModel](
     overrides: Mapping[str, Any] | None,
     config_file: Path,
 ) -> SettingsT:
-    """The model from the file's data and any overrides, or a ValueError
-    that names the key and the file."""
+    """The model from the file's data and overrides; errors name the key and file."""
     if overrides:
         data.update({k: v for k, v in overrides.items() if v is not None})
     try:

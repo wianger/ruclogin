@@ -16,10 +16,8 @@ class LoginSettings(BaseModel):
     login_timeout_seconds: int = 300
     check_timeout_seconds: float = 15.0
 
-    # An unknown key is an error, not something to skip past. Ignoring one
-    # means a config file that says `gap = 3` after a rename keeps its default
-    # of 5 in silence, and the only symptom is a round that opens at the wrong
-    # minute -- days later, in the dark, on the one night it mattered.
+    # Unknown keys are errors: a misspelt or renamed key must not silently
+    # leave its setting at the default.
     model_config = ConfigDict(extra="forbid")
 
     @field_validator("browser")

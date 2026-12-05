@@ -1,8 +1,4 @@
-"""How a sign-in talks to whoever is watching, without knowing what they watch.
-
-Everything the sign-in has to say goes through this, and the caller decides
-where it lands; the default is a Rich console.
-"""
+"""Where a sign-in's messages go; the caller decides, the default is a Rich console."""
 
 from __future__ import annotations
 

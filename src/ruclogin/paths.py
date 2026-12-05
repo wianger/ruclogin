@@ -14,10 +14,8 @@ APP_AUTHOR = "RUC"
 def restrict_to_owner(path: Path) -> None:
     """Make a file or directory owner-only.
 
-    A saved SESSION/token pair is as good as the account itself, and the
-    default 0644 leaves it readable by anyone on a shared or lab machine.
-    Best effort: on Windows only the read-only bit is meaningful, and a
-    filesystem may not support the change at all.
+    A saved SESSION/token pair is as good as the account itself. Best effort:
+    Windows and some filesystems do not support the change.
     """
     with suppress(OSError):
         path.chmod(0o700 if path.is_dir() else 0o600)
