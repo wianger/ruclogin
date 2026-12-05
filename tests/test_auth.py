@@ -7,7 +7,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, cast
 
-import httpx
+import httpx2
 import pytest
 from playwright.async_api import Error as PlaywrightError
 from rich.console import Console
@@ -62,15 +62,15 @@ _JW_COOKIES = {"SESSION": "s", "token": "t"}
 
 def _stub_transport(
     monkeypatch: pytest.MonkeyPatch,
-    handler: Callable[[httpx.Request], httpx.Response],
+    handler: Callable[[httpx2.Request], httpx2.Response],
 ) -> None:
-    real_client = httpx.AsyncClient
+    real_client = httpx2.AsyncClient
 
-    def factory(**kwargs: Any) -> httpx.AsyncClient:
-        kwargs["transport"] = httpx.MockTransport(handler)
+    def factory(**kwargs: Any) -> httpx2.AsyncClient:
+        kwargs["transport"] = httpx2.MockTransport(handler)
         return real_client(**kwargs)
 
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
+    monkeypatch.setattr(httpx2, "AsyncClient", factory)
 
 
 async def test_cookie_check_reports_a_valid_session(
@@ -78,7 +78,7 @@ async def test_cookie_check_reports_a_valid_session(
 ) -> None:
     _stub_transport(
         monkeypatch,
-        lambda _request: httpx.Response(200, json={"data": [_JW_ROW]}),
+        lambda _request: httpx2.Response(200, json={"data": [_JW_ROW]}),
     )
     check = await check_cookies_detailed(_JW_COOKIES, "jw")
     assert check.state is SessionState.VALID
@@ -89,8 +89,8 @@ async def test_cookie_check_calls_a_timeout_unreachable(
 ) -> None:
     """A timed-out check is unreachable, not an expired session."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out", request=request)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out", request=request)
 
     _stub_transport(monkeypatch, handler)
     check = await check_cookies_detailed(_JW_COOKIES, "jw")
@@ -103,28 +103,30 @@ async def test_cookie_check_calls_a_timeout_unreachable(
         # As observed on 2026-12-05, with cookies that were never valid.
         (
             "jw",
-            httpx.Response(
+            httpx2.Response(
                 200, json={"data": None, "errorCode": "security.httpstatu.401.1006"}
             ),
             SessionState.EXPIRED,
         ),
         (
             "v",
-            httpx.Response(302, headers={"Location": "https://v.ruc.edu.cn/sso/login"}),
+            httpx2.Response(
+                302, headers={"Location": "https://v.ruc.edu.cn/sso/login"}
+            ),
             SessionState.EXPIRED,
         ),
-        ("jw", httpx.Response(403), SessionState.EXPIRED),
+        ("jw", httpx2.Response(403), SessionState.EXPIRED),
         # No grades yet: a new student, not a dead session.
-        ("jw", httpx.Response(200, json={"data": []}), SessionState.VALID),
+        ("jw", httpx2.Response(200, json={"data": []}), SessionState.VALID),
         # The server is there, and has said nothing about the session.
-        ("jw", httpx.Response(502), SessionState.UNREACHABLE),
-        ("jw", httpx.Response(200, text="<html>维护中"), SessionState.UNREACHABLE),
-        ("v", httpx.Response(200, text="<html>维护中"), SessionState.UNREACHABLE),
+        ("jw", httpx2.Response(502), SessionState.UNREACHABLE),
+        ("jw", httpx2.Response(200, text="<html>维护中"), SessionState.UNREACHABLE),
+        ("v", httpx2.Response(200, text="<html>维护中"), SessionState.UNREACHABLE),
     ],
 )
 async def test_a_session_is_expired_only_when_the_server_says_so(
     domain: str,
-    response: httpx.Response,
+    response: httpx2.Response,
     state: SessionState,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

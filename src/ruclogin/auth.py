@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, cast
 
-import httpx
+import httpx2
 from filelock import AsyncFileLock, Timeout
 from playwright.async_api import (
     BrowserContext,
@@ -426,7 +426,7 @@ async def check_cookies_detailed(
         if str(body.get("errorCode", "")).startswith(JW_UNAUTHORISED):
             return CookieCheck(SessionState.EXPIRED)
         return CookieCheck(SessionState.VALID, _describe(body, domain))
-    except (httpx.HTTPError, ValueError, AttributeError, LookupError):
+    except (httpx2.HTTPError, ValueError, AttributeError, LookupError):
         return CookieCheck(SessionState.UNREACHABLE)
 
 
@@ -441,10 +441,10 @@ async def check_cookies_async(
 
 async def _ask_who_this_is(
     cookies: dict[str, str], domain: str, *, timeout: float
-) -> httpx.Response:
+) -> httpx2.Response:
     # Cookies go on the client, not the request: httpx deprecated the per-request
     # form because its persistence rules were ambiguous.
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         timeout=timeout,
         headers={"User-Agent": USER_AGENT},
         cookies=cookies if domain == "v" else {"SESSION": cookies["SESSION"]},
