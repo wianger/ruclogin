@@ -3,14 +3,13 @@ from __future__ import annotations
 from typing import Any
 
 import tomli_w
-from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .paths import LoginPaths, restrict_to_owner
 from .toml_settings import build, read_table
 
 
-class LoginSettings(BaseSettings):
+class LoginSettings(BaseModel):
     username: str = ""
     password: str = Field(default="", repr=False)
     browser: str = "chromium"
@@ -22,10 +21,7 @@ class LoginSettings(BaseSettings):
     # means a config file that says `gap = 3` after a rename keeps its default
     # of 5 in silence, and the only symptom is a round that opens at the wrong
     # minute -- days later, in the dark, on the one night it mattered.
-    model_config = SettingsConfigDict(
-        env_prefix="RUCLOGIN_",
-        extra="forbid",
-    )
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("browser")
     @classmethod

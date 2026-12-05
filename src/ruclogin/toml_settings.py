@@ -12,8 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import ValidationError
-from pydantic_settings import BaseSettings
+from pydantic import BaseModel, ValidationError
 
 
 def read_table(path: Path, table: str) -> dict[str, Any]:
@@ -31,7 +30,7 @@ def read_table(path: Path, table: str) -> dict[str, Any]:
     return dict(cast(Mapping[str, Any], section))
 
 
-def build[SettingsT: BaseSettings](
+def build[SettingsT: BaseModel](
     model: type[SettingsT],
     data: dict[str, Any],
     overrides: Mapping[str, Any] | None,
@@ -48,7 +47,7 @@ def build[SettingsT: BaseSettings](
 
 
 def _settings_error(
-    exc: ValidationError, config_file: Path, model: type[BaseSettings]
+    exc: ValidationError, config_file: Path, model: type[BaseModel]
 ) -> ValueError:
     unknown = [
         str(error["loc"][0])
