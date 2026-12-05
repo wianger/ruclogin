@@ -518,9 +518,13 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
 async def test_the_window_after_a_failed_attempt_does_not_submit_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A refused password must not be sent a second time by the window."""
+    """The window after a failed automatic attempt only fills the form in.
+
+    Submitting is the person's call there: the automatic attempt has already
+    spent its budget.
+    """
     session = _session_with_credentials(tmp_path)
-    _record_attempts(monkeypatch, [RuntimeError("密码错误"), {"SESSION": "s"}])
+    _record_attempts(monkeypatch, [RuntimeError("系统维护中"), {"SESSION": "s"}])
     await session.interactive_login(password="secret")
     assert submitted == [True, False]
 
@@ -574,10 +578,11 @@ async def test_reading_the_saved_session_writes_nothing(tmp_path: Path) -> None:
 
 
 class _FakeForm:
-    """Just enough of a login page for `_try_automatic_login`."""
+    """Just enough of a login page for `_try_automatic_login`; counts submits."""
 
     def __init__(self) -> None:
         self.first = self
+        self.submitted = 0
 
     def locator(self, _selector: str) -> Self:
         return self
@@ -586,12 +591,21 @@ class _FakeForm:
         return
 
     async def click(self, *_args: object, **_kwargs: object) -> None:
-        return
+        # Only the login button is clicked through this path; captcha
+        # refreshes go through `_read_a_code`, which is replaced below.
+        self.submitted += 1
 
 
 async def _try_with(
-    monkeypatch: pytest.MonkeyPatch, *, code: str | None, alert: str
+    monkeypatch: pytest.MonkeyPatch,
+    form: _FakeForm,
+    *,
+    code: str | None,
+    alerts: list[str],
+    signs_in_after: int | None = None,
 ) -> str | None:
+    """Run the automatic attempt against *form*; *alerts* is the page's
+    reply to each submission in turn."""
     from ruclogin import auth
     from ruclogin.captcha import CaptchaReader
 
@@ -599,36 +613,86 @@ async def _try_with(
         return code
 
     async def refusal_text(*_args: object) -> str:
-        return alert
+        return alerts[form.submitted - 1]
 
     async def nothing(*_args: object, **_kwargs: object) -> None:
         return
 
-    async def not_signed_in() -> bool:
-        return False
+    async def signed_in() -> bool:
+        return signs_in_after is not None and form.submitted >= signs_in_after
 
     monkeypatch.setattr(auth, "_read_a_code", read_a_code)
     monkeypatch.setattr(auth, "_refusal_text", refusal_text)
     monkeypatch.setattr(auth, "_try_prefill", nothing)
     monkeypatch.setattr(auth.asyncio, "sleep", nothing)
     return await auth._try_automatic_login(
-        cast(Any, _FakeForm()),
+        cast(Any, form),
         username="2021201212",
         password="secret",
         reader=CaptchaReader(),
-        signed_in=not_signed_in,
+        signed_in=signed_in,
     )
 
 
-async def test_an_unexplained_failure_keeps_the_page_text(
+CAPTCHA_WRONG = "验证码不正确或已失效,请重试！"
+
+
+async def test_a_wrong_captcha_is_submitted_at_most_three_times(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The reason the user sees is the page's, not a timeout."""
-    reason = await _try_with(monkeypatch, code="a7Kq", alert="系统维护中")
+    """Only submissions count against an account, so they are capped."""
+    from ruclogin.auth import MAX_SUBMISSIONS
+
+    form = _FakeForm()
+    reason = await _try_with(
+        monkeypatch, form, code="a7Kq", alerts=[CAPTCHA_WRONG] * 10
+    )
+    assert form.submitted == MAX_SUBMISSIONS == 3
+    assert reason is not None
+    assert "3 次验证码都没有通过" in reason
+
+
+async def test_a_wrong_captcha_is_tried_again_until_it_works(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    form = _FakeForm()
+    reason = await _try_with(
+        monkeypatch, form, code="a7Kq", alerts=[CAPTCHA_WRONG] * 10, signs_in_after=2
+    )
+    assert reason is None
+    assert form.submitted == 2
+
+
+async def test_an_unreadable_captcha_is_never_submitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A guess at an unreadable code would spend a submission on nothing."""
+    form = _FakeForm()
+    reason = await _try_with(monkeypatch, form, code=None, alerts=[])
+    assert form.submitted == 0
+    assert reason is not None
+    assert "验证码识别不出来" in reason
+
+
+async def test_an_unknown_refusal_stops_after_one_submission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Guessing "probably the captcha" is how accounts get locked.
+
+    The reason the user sees is the page's own words, not a timeout.
+    """
+    form = _FakeForm()
+    reason = await _try_with(monkeypatch, form, code="a7Kq", alerts=["系统维护中"] * 3)
+    assert form.submitted == 1
     assert reason == "登录页面提示：系统维护中"
 
 
-async def test_an_unreadable_captcha_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    reason = await _try_with(monkeypatch, code=None, alert="")
-    assert reason is not None
-    assert "验证码识别不出来" in reason
+async def test_a_wrong_password_is_submitted_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ruclogin import WrongPasswordError
+
+    form = _FakeForm()
+    with pytest.raises(WrongPasswordError):
+        await _try_with(monkeypatch, form, code="a7Kq", alerts=["用户名或密码错误"] * 3)
+    assert form.submitted == 1
