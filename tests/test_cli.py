@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from ruclogin import cli as cli_module
 from ruclogin.auth import CookieCheck, SessionState
 from ruclogin.cli import app
+from ruclogin.credentials import update_username_and_password
 from ruclogin.paths import LoginPaths
 from ruclogin.settings import load_settings
 
@@ -191,3 +192,34 @@ def test_login_takes_no_for_an_answer(
 
     assert result.exit_code == 0
     assert called == []
+
+
+def test_a_wrong_password_is_asked_for_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no --password, this is where a changed password goes in."""
+    from ruclogin import LoginSession, WrongPasswordError
+    from ruclogin.credentials import get_username_and_password
+
+    paths = LoginPaths.create(tmp_path)
+    update_username_and_password("2021201212", "old", paths=paths)
+    tries: list[str] = []
+
+    async def sign_in(self: LoginSession, **_kwargs: object) -> dict[str, str]:
+        tries.append(get_username_and_password(self.paths)[1])
+        if len(tries) == 1:
+            raise WrongPasswordError
+        return {"SESSION": "s", "token": "t"}
+
+    async def accepted(*_args: object, **_kwargs: object) -> str:
+        return "已登录"
+
+    monkeypatch.setattr(LoginSession, "interactive_login", sign_in)
+    monkeypatch.setattr(cli_module, "check_cookies_async", accepted)
+    monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
+
+    result = CliRunner().invoke(app, ["login", *_args(tmp_path)], input="\nnew\n")
+
+    assert result.exit_code == 0, result.output
+    assert tries == ["old", "new"]
+    assert "学号或密码错误" in result.output

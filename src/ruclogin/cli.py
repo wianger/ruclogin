@@ -14,6 +14,7 @@ from .auth import (
     CookieCheck,
     LoginSession,
     SessionState,
+    WrongPasswordError,
     check_cookies_async,
     check_cookies_detailed,
 )
@@ -78,7 +79,15 @@ def _offer_to_store_credentials(paths: LoginPaths) -> None:
         "运行中登录过期也能自动重新登录。\n"
         "[dim]直接按回车可以跳过，改为在浏览器里手动登录。[/dim]"
     )
-    name = username or typer.prompt("学号", default="", show_default=False)
+    _ask_for_credentials(paths)
+
+
+def _ask_for_credentials(paths: LoginPaths) -> None:
+    """Prompt for both and save them. An empty answer saves nothing."""
+    settings = load_settings(paths)
+    name = typer.prompt(
+        "学号", default=settings.username, show_default=bool(settings.username)
+    )
     if not name:
         return
     secret = typer.prompt("密码", hide_input=True, default="", show_default=False)
@@ -100,14 +109,6 @@ def login(
             "记录里有你输入的密码，reset 会删除。",
         ),
     ] = False,
-    username: Annotated[
-        str | None,
-        typer.Option("--username", help="登录前先保存这个学号。"),
-    ] = None,
-    password: Annotated[
-        str | None,
-        typer.Option("--password", help="登录前先保存这个密码。"),
-    ] = None,
     browser: Annotated[
         str | None,
         typer.Option("--browser", help="chromium（自带）、chrome 或 msedge。"),
@@ -122,8 +123,6 @@ def login(
         LoginPaths.create(config_dir),
         domain=domain,
         trace=trace,
-        username=username,
-        password=password,
         browser=browser,
     )
 
@@ -133,8 +132,6 @@ def sign_in(
     *,
     domain: str = "jw",
     trace: bool = False,
-    username: str | None = None,
-    password: str | None = None,
     browser: str | None = None,
 ) -> None:
     """Everything `ruclogin login` does, for another CLI to offer as its own.
@@ -145,12 +142,6 @@ def sign_in(
     if browser:
         settings = load_settings(paths, {"browser": browser.lower()})
         write_settings(settings, paths)
-    if username or password:
-        update_username_and_password(
-            username=username or "",
-            password=password or "",
-            paths=paths,
-        )
     paths.ensure()
     _offer_to_store_credentials(paths)
     asyncio.run(_login(paths, domain=domain, trace=trace))
@@ -264,7 +255,18 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
     settings = load_settings(paths)
     session = LoginSession(paths=paths, settings=settings)
     try:
-        cookies = await session.interactive_login(domain=domain, trace=trace)
+        try:
+            cookies = await session.interactive_login(domain=domain, trace=trace)
+        except WrongPasswordError as exc:
+            # The one place to put a new password in, now that it is not an
+            # option: here, typed, where it stays out of the shell history.
+            if not _has_a_terminal():
+                raise
+            console.print(f"[red]{exc}[/red]请重新输入。")
+            _ask_for_credentials(paths)
+            cookies = await LoginSession(paths=paths).interactive_login(
+                domain=domain, trace=trace
+            )
     except RuntimeError as exc:
         console.print(f"[red]{exc}[/red]")
         # SystemExit, not typer.Exit: this is outside Click's runtime, which is
