@@ -621,8 +621,7 @@ class LoginSession:
                 if not wait_for_human:
                     raise
                 self._speaker.say(
-                    f"[yellow]自动登录没有成功（{exc}）。[/yellow]"
-                    "打开浏览器窗口，请在里面完成登录。"
+                    f"[yellow]自动登录没有成功（{exc}）。[/yellow]正在打开浏览器窗口。"
                 )
         return await self._sign_in_once(
             domain,
@@ -680,7 +679,7 @@ class LoginSession:
                     if failure is not None and wait_for_human:
                         self._speaker.say(
                             "[bold]请在浏览器窗口里完成统一身份认证。[/bold]\n"
-                            "自动登录没有成功，验证码、扫码或二次验证需要你来完成。"
+                            "验证码、扫码或二次验证需要你来完成。"
                             "登录成功后会自动保存，浏览器也会自动关闭，这里不用再确认。"
                         )
                     try:
