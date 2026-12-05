@@ -235,6 +235,11 @@ class WrongPasswordError(RuntimeError):
         super().__init__("学号或密码错误，请修改保存的学号和密码后再登录")
 
 
+def _left(deadline: float) -> float:
+    """Seconds until *deadline* on the running loop's clock, never negative."""
+    return max(0.0, deadline - asyncio.get_running_loop().time())
+
+
 class AccountLockedError(RuntimeError):
     """The page said the account is locked or frozen."""
 
@@ -530,6 +535,13 @@ class LoginSession:
         a time since they share a browser profile; the others take its session.
         """
         domain = normalize_domain(domain)
+        # Unattended, the wait for the lock and the sign-in share one budget:
+        # callers plan around AUTOMATIC_SIGN_IN_SECONDS, not twice that.
+        deadline = (
+            None
+            if wait_for_human
+            else asyncio.get_running_loop().time() + AUTOMATIC_SIGN_IN_SECONDS
+        )
         before = await self.saved_session(domain)
         lock = AsyncFileLock(self.paths.lock_path(domain))
         try:
@@ -537,9 +549,11 @@ class LoginSession:
         except Timeout:
             # Waiting in silence for another tool's window looks like a hang.
             self._speaker.say("另一个工具正在登录，请稍等……")
-            await lock.acquire(
-                timeout=-1 if wait_for_human else AUTOMATIC_SIGN_IN_SECONDS
-            )
+            try:
+                await lock.acquire(timeout=-1 if deadline is None else _left(deadline))
+            except Timeout:
+                msg = f"另一个工具登录超过 {AUTOMATIC_SIGN_IN_SECONDS:.0f} 秒还没结束"
+                raise TimeoutError(msg) from None
         try:
             now = await self.saved_session(domain)
             if now is not None and now != before:
@@ -550,6 +564,7 @@ class LoginSession:
                 username=username,
                 password=password,
                 wait_for_human=wait_for_human,
+                deadline=deadline,
             )
         finally:
             await lock.release()
@@ -562,6 +577,7 @@ class LoginSession:
         username: str,
         password: str,
         wait_for_human: bool,
+        deadline: float | None = None,
     ) -> dict[str, str]:
         assert self.settings is not None
         username = username or self.settings.username
@@ -573,7 +589,11 @@ class LoginSession:
         # the window that follows is the person's.
         if username and password:
             try:
-                limit = asyncio.timeout(AUTOMATIC_SIGN_IN_SECONDS)
+                limit = (
+                    asyncio.timeout(AUTOMATIC_SIGN_IN_SECONDS)
+                    if deadline is None
+                    else asyncio.timeout_at(deadline)
+                )
                 try:
                     async with limit:
                         return await self._sign_in_once(

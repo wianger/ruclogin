@@ -369,6 +369,56 @@ async def test_an_automatic_sign_in_that_hangs_is_given_up(
         )
 
 
+async def test_a_lock_held_too_long_is_given_up_in_chinese(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from filelock import AsyncFileLock
+
+    monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.05)
+    paths = LoginPaths.create(tmp_path)
+    paths.ensure()
+    other = AsyncFileLock(paths.lock_path("jw"), thread_local=False)
+    await other.acquire()
+    try:
+        with pytest.raises(TimeoutError, match="另一个工具登录超过"):
+            await LoginSession(paths=paths).interactive_login(
+                username="u", password="p", wait_for_human=False
+            )
+    finally:
+        await other.release()
+
+
+async def test_waiting_for_the_lock_and_signing_in_share_one_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Callers plan around AUTOMATIC_SIGN_IN_SECONDS, not twice that."""
+    from filelock import AsyncFileLock
+
+    async def hang(*_args: object, **_kwargs: object) -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.4)
+    monkeypatch.setattr(LoginSession, "_sign_in_once", hang)
+    paths = LoginPaths.create(tmp_path)
+    paths.ensure()
+    other = AsyncFileLock(paths.lock_path("jw"), thread_local=False)
+    await other.acquire()
+
+    async def release_later() -> None:
+        await asyncio.sleep(0.3)
+        await other.release()
+
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    releaser = asyncio.create_task(release_later())
+    with pytest.raises(TimeoutError, match="没有登录成功"):
+        await LoginSession(paths=paths).interactive_login(
+            username="u", password="p", wait_for_human=False
+        )
+    await releaser
+    assert loop.time() - started < 0.6
+
+
 async def test_with_nobody_there_and_no_credentials_it_says_so_at_once(
     tmp_path: Path,
 ) -> None:
