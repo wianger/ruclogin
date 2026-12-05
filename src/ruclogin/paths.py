@@ -60,8 +60,9 @@ class LoginPaths:
     def storage_state_path(self, domain: str) -> Path:
         return self.state_dir / f"{normalize_domain(domain)}_storage_state.json"
 
-    def browser_profile_dir(self, domain: str) -> Path:
-        return self.state_dir / f"{normalize_domain(domain)}_profile"
+    def browser_profile_dir(self, domain: str, browser: str) -> Path:
+        """One per browser: a profile one engine wrote, another cannot read."""
+        return self.state_dir / f"{normalize_domain(domain)}_{browser}_profile"
 
     def lock_path(self, domain: str) -> Path:
         """Held by whichever tool is signing in."""

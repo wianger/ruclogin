@@ -19,6 +19,7 @@ import httpx2
 from filelock import AsyncFileLock, Timeout
 from playwright.async_api import (
     BrowserContext,
+    BrowserType,
     Page,
     Playwright,
     Response,
@@ -36,7 +37,7 @@ from .captcha import (
 from .credentials import get_username_and_password
 from .paths import LoginPaths, normalize_domain
 from .semesters import gen_semester_codes
-from .settings import LoginSettings, load_settings
+from .settings import BROWSERS, LoginSettings, load_settings
 from .voice import ConsoleVoice, Voice
 
 LOGGER = logging.getLogger("ruclogin")
@@ -308,28 +309,12 @@ async def _capture_response_cookies(
 
 
 async def _launch_persistent_context(
-    playwright: Playwright,
-    *,
-    user_data_dir: Path,
-    launch_options: dict[str, Any],
-    browser_name: str,
-    voice: Voice,
+    playwright: Playwright, launch: _LaunchPlan
 ) -> BrowserContext:
-    try:
-        return await playwright.chromium.launch_persistent_context(
-            user_data_dir=str(user_data_dir),
-            **launch_options,
-        )
-    except PlaywrightError:
-        if "channel" not in launch_options:
-            raise
-        voice.say(f"找不到浏览器 {browser_name!r}，改用 Playwright 自带的 Chromium。")
-        fallback_options = dict(launch_options)
-        fallback_options.pop("channel", None)
-        return await playwright.chromium.launch_persistent_context(
-            user_data_dir=str(user_data_dir),
-            **fallback_options,
-        )
+    engine: BrowserType = getattr(playwright, launch.browser_name)
+    return await engine.launch_persistent_context(
+        user_data_dir=str(launch.profile_dir), **launch.options
+    )
 
 
 # Playwright's words when the browser it was installed for has not been
@@ -343,7 +328,7 @@ class _BrowserClosedError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class _LaunchPlan:
-    """How to launch the browser: channel, window or not, and whose profile."""
+    """How to launch the browser: which one, window or not, and whose profile."""
 
     browser_name: str
     options: dict[str, Any]
@@ -353,11 +338,11 @@ class _LaunchPlan:
     def from_settings(
         cls, settings: LoginSettings, *, headless: bool, profile_dir: Path
     ) -> _LaunchPlan:
-        browser_name = settings.browser.lower()
-        options: dict[str, Any] = {"headless": headless}
-        if browser_name in {"chrome", "msedge"}:
-            options["channel"] = browser_name
-        return cls(browser_name=browser_name, options=options, profile_dir=profile_dir)
+        return cls(
+            browser_name=settings.browser,
+            options={"headless": headless},
+            profile_dir=profile_dir,
+        )
 
 
 def _capture_cookies(context: BrowserContext) -> dict[str, str]:
@@ -648,7 +633,7 @@ class LoginSession:
         launch = _LaunchPlan.from_settings(
             self.settings,
             headless=headless,
-            profile_dir=self.paths.browser_profile_dir(domain),
+            profile_dir=self.paths.browser_profile_dir(domain, self.settings.browser),
         )
         async with async_playwright() as playwright:
             try:
@@ -705,10 +690,11 @@ class LoginSession:
                 # The network or the browser, not a bug: callers expect a
                 # sign-in that did not finish to be one of these.
                 if _BROWSER_MISSING in exc.message:
+                    name = launch.browser_name
                     msg = (
-                        "没有找到 Playwright 的 Chromium 浏览器。请先运行 "
-                        "`playwright install chromium`"
-                        "（在项目里用 `uv run playwright install chromium`）。"
+                        f"没有找到 Playwright 的 {name} 浏览器。请先运行 "
+                        f"`playwright install {name}`"
+                        f"（在项目里用 `uv run playwright install {name}`）。"
                     )
                 else:
                     msg = f"登录页面打不开（{exc.message.splitlines()[0]}）"
@@ -725,13 +711,7 @@ class LoginSession:
         domain: str,
     ) -> AsyncGenerator[BrowserContext]:
         """A browser context that traces if asked and always closes."""
-        context = await _launch_persistent_context(
-            playwright,
-            user_data_dir=launch.profile_dir,
-            launch_options=launch.options,
-            browser_name=launch.browser_name,
-            voice=self._speaker,
-        )
+        context = await _launch_persistent_context(playwright, launch)
         if trace:
             await context.tracing.start(screenshots=True, snapshots=True, sources=True)
         try:
@@ -832,9 +812,10 @@ class LoginSession:
             ]:
                 with suppress(FileNotFoundError):
                     path.unlink()
-            profile_dir = self.paths.browser_profile_dir(domain)
-            if profile_dir.exists():
-                shutil.rmtree(profile_dir)
+            for browser in BROWSERS:
+                profile_dir = self.paths.browser_profile_dir(domain, browser)
+                if profile_dir.exists():
+                    shutil.rmtree(profile_dir)
         # Traces of a sign-in have the password in them.
         if self.paths.log_dir.exists():
             for trace in self.paths.log_dir.glob("*.zip"):

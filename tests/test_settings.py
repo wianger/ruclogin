@@ -8,10 +8,12 @@ from ruclogin.paths import LoginPaths
 from ruclogin.settings import LoginSettings, load_settings, write_settings
 
 
-def test_browser_setting_normalizes_supported_channels() -> None:
-    assert LoginSettings(browser="chromium").browser == "chromium"
-    assert LoginSettings(browser="chrome").browser == "chrome"
-    assert LoginSettings(browser="edge").browser == "msedge"
+def test_only_browsers_playwright_downloads_are_accepted() -> None:
+    assert LoginSettings(browser=" WebKit ").browser == "webkit"
+    assert LoginSettings().browser == "chromium"
+    for system_browser in ["chrome", "msedge"]:
+        with pytest.raises(ValueError, match="chromium、firefox、webkit"):
+            LoginSettings(browser=system_browser)
 
 
 def test_an_unknown_login_key_is_an_error(tmp_path: Path) -> None:

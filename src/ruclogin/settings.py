@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .paths import LoginPaths, restrict_to_owner
 from .toml_settings import build, read_table
 
+# Only browsers Playwright downloads itself: their versions always match it.
+BROWSERS = ("chromium", "firefox", "webkit")
+
 
 class LoginSettings(BaseModel):
     username: str = ""
@@ -24,17 +27,10 @@ class LoginSettings(BaseModel):
     @classmethod
     def normalize_browser(cls, value: str) -> str:
         browser = value.lower().strip()
-        aliases = {
-            "chromium": "chromium",
-            "chrome": "chrome",
-            "google-chrome": "chrome",
-            "edge": "msedge",
-            "msedge": "msedge",
-        }
-        if browser not in aliases:
-            msg = "browser 只能是 chromium、chrome 或 msedge"
+        if browser not in BROWSERS:
+            msg = "browser 只能是 " + "、".join(BROWSERS)
             raise ValueError(msg)
-        return aliases[browser]
+        return browser
 
 
 def load_settings(

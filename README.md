@@ -36,7 +36,7 @@ ruclogin logout         # 删除登录状态、浏览器数据、跟踪记录和
 
 学号和密码保存在只有你能读的配置文件里。没有终端时，`ruclogin credentials` 从环境变量 `RUCLOGIN_USERNAME` 和 `RUCLOGIN_PASSWORD` 读取。
 
-默认使用 Playwright 自带的 Chromium；`--browser chrome` 或 `--browser msedge` 使用系统里装好的浏览器。
+只使用 Playwright 自己下载的浏览器，版本和 Playwright 始终配套。默认是 Chromium；`--browser firefox` 或 `--browser webkit` 换成另外两种，换之前先运行 `playwright install firefox`（或 `webkit`）。WebKit 在 Linux 上还需要 `playwright install-deps webkit` 装系统库。
 
 ## 作为库使用
 

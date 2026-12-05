@@ -696,3 +696,35 @@ async def test_a_wrong_password_is_submitted_once(
     with pytest.raises(WrongPasswordError):
         await _try_with(monkeypatch, form, code="a7Kq", alerts=["用户名或密码错误"] * 3)
     assert form.submitted == 1
+
+
+async def test_the_chosen_browser_is_the_one_launched(tmp_path: Path) -> None:
+    """Each in its own profile: one engine cannot read another's."""
+    from ruclogin.auth import _launch_persistent_context, _LaunchPlan
+
+    launched: list[tuple[str, str]] = []
+
+    class Engine:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        async def launch_persistent_context(
+            self, *, user_data_dir: str, **_options: object
+        ) -> None:
+            launched.append((self.name, user_data_dir))
+
+    class FakePlaywright:
+        chromium = Engine("chromium")
+        firefox = Engine("firefox")
+        webkit = Engine("webkit")
+
+    paths = LoginPaths.create(tmp_path)
+    settings = LoginSettings(browser="firefox")
+    plan = _LaunchPlan.from_settings(
+        settings,
+        headless=True,
+        profile_dir=paths.browser_profile_dir("jw", settings.browser),
+    )
+    await _launch_persistent_context(cast(Any, FakePlaywright()), plan)
+
+    assert launched == [("firefox", str(paths.state_dir / "jw_firefox_profile"))]

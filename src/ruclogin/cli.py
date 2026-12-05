@@ -55,10 +55,11 @@ def _show_paths(paths: LoginPaths) -> None:
     table.add_row("日志", str(paths.log_dir))
     table.add_row("jw cookies", str(paths.cookie_cache_path("jw")))
     table.add_row("jw storage_state", str(paths.storage_state_path("jw")))
-    table.add_row("jw profile", str(paths.browser_profile_dir("jw")))
+    browser = load_settings(paths).browser
+    table.add_row("jw profile", str(paths.browser_profile_dir("jw", browser)))
     table.add_row("v cookies", str(paths.cookie_cache_path("v")))
     table.add_row("v storage_state", str(paths.storage_state_path("v")))
-    table.add_row("v profile", str(paths.browser_profile_dir("v")))
+    table.add_row("v profile", str(paths.browser_profile_dir("v", browser)))
     console.print(table)
 
 
@@ -108,7 +109,9 @@ def login(
     ] = False,
     browser: Annotated[
         str | None,
-        typer.Option("--browser", help="chromium（自带）、chrome 或 msedge。"),
+        typer.Option(
+            "--browser", help="Playwright 下载的 chromium（默认）、firefox 或 webkit。"
+        ),
     ] = None,
     config_dir: Annotated[
         Path | None,

@@ -77,16 +77,16 @@ def test_login_saves_the_browser_choice_before_signing_in(
         return None
 
     monkeypatch.setattr(cli_module, "_login", no_login)
-    result = CliRunner().invoke(app, ["login", "--browser", "edge", *_args(tmp_path)])
+    result = CliRunner().invoke(
+        app, ["login", "--browser", "Firefox", *_args(tmp_path)]
+    )
 
     assert result.exit_code == 0
-    assert load_settings(LoginPaths.create(tmp_path)).browser == "msedge"
+    assert load_settings(LoginPaths.create(tmp_path)).browser == "firefox"
 
 
 def test_login_rejects_an_unknown_browser(tmp_path: Path) -> None:
-    result = CliRunner().invoke(
-        app, ["login", "--browser", "netscape", *_args(tmp_path)]
-    )
+    result = CliRunner().invoke(app, ["login", "--browser", "chrome", *_args(tmp_path)])
     assert result.exit_code != 0
 
 
