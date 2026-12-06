@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, nullcontext
 from io import StringIO
 from pathlib import Path
-from typing import Any, Self, cast
+from typing import Any, NamedTuple, Self, cast
 
 import httpx2
 import pytest
@@ -175,15 +175,17 @@ def _session_with_credentials(tmp_path: Path) -> LoginSession:
     return LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
 
 
-# Whether each attempt was allowed to submit the form.
-submitted: list[bool] = []
+class Attempt(NamedTuple):
+    headless: bool
+    wait_for_human: bool
+    automatic: bool
+    """Whether it was allowed to submit the form."""
 
 
 def _record_attempts(
     monkeypatch: pytest.MonkeyPatch, outcomes: list[dict[str, str] | Exception]
-) -> list[tuple[bool, bool]]:
-    attempts: list[tuple[bool, bool]] = []
-    submitted.clear()
+) -> list[Attempt]:
+    attempts: list[Attempt] = []
 
     async def fake_sign_in_once(
         _self: LoginSession,
@@ -194,8 +196,7 @@ def _record_attempts(
         automatic: bool,
         **_kw: object,
     ) -> dict[str, str]:
-        attempts.append((headless, wait_for_human))
-        submitted.append(automatic)
+        attempts.append(Attempt(headless, wait_for_human, automatic))
         outcome = outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -216,7 +217,7 @@ async def test_with_credentials_the_automatic_attempt_is_headless(
     cookies = await session.interactive_login(password="secret")
 
     assert cookies == {"SESSION": "s"}
-    assert attempts == [(True, False)]
+    assert attempts == [(True, False, True)]
 
 
 async def test_a_window_opens_only_when_the_quiet_attempt_fails(
@@ -230,7 +231,7 @@ async def test_a_window_opens_only_when_the_quiet_attempt_fails(
     await session.interactive_login(password="secret")
 
     # Headless and alone first; then a window, for a person.
-    assert attempts == [(True, False), (False, True)]
+    assert attempts == [(True, False, True), (False, True, False)]
 
 
 async def test_mid_run_there_is_no_window_to_fall_back_to(
@@ -242,7 +243,7 @@ async def test_mid_run_there_is_no_window_to_fall_back_to(
     with pytest.raises(TimeoutError):
         await session.interactive_login(password="secret", wait_for_human=False)
 
-    assert attempts == [(True, False)]
+    assert attempts == [(True, False, True)]
 
 
 async def test_without_credentials_the_window_opens_at_once(
@@ -256,7 +257,7 @@ async def test_without_credentials_the_window_opens_at_once(
 
     await session.interactive_login()
 
-    assert attempts == [(False, True)]
+    assert attempts == [(False, True, False)]
 
 
 class _FakeContext:
@@ -561,9 +562,11 @@ async def test_the_window_after_a_failed_attempt_does_not_submit_again(
     spent its budget.
     """
     session = _session_with_credentials(tmp_path)
-    _record_attempts(monkeypatch, [RuntimeError("系统维护中"), {"SESSION": "s"}])
+    attempts = _record_attempts(
+        monkeypatch, [RuntimeError("系统维护中"), {"SESSION": "s"}]
+    )
     await session.interactive_login(password="secret")
-    assert submitted == [True, False]
+    assert [attempt.automatic for attempt in attempts] == [True, False]
 
 
 async def test_a_wrong_password_stops_at_once(
