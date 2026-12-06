@@ -339,6 +339,20 @@ async def _launch_persistent_context(
 _BROWSER_MISSING = "Executable doesn't exist"
 
 
+def missing_browser_hint(error: PlaywrightError, browser: str) -> str | None:
+    """How to download *browser*, if *error* says it is missing; else None.
+
+    Also for other tools that launch the browser chosen here.
+    """
+    if _BROWSER_MISSING not in error.message:
+        return None
+    return (
+        f"没有找到 Playwright 的 {browser} 浏览器。请先运行 "
+        f"`playwright install {browser}`"
+        f"（在项目里用 `uv run playwright install {browser}`）。"
+    )
+
+
 class _BrowserClosedError(Exception):
     """The window went away under the poll."""
 
@@ -409,6 +423,7 @@ class CookieCheck:
 
 
 # How the academic system says "not signed in": HTTP 200, and this in the body.
+# Its selection replies say it the same way, so rucourse reads this too.
 JW_UNAUTHORISED = "security.httpstatu.401"
 
 
@@ -710,15 +725,10 @@ class LoginSession:
             except PlaywrightError as exc:
                 # The network or the browser, not a bug: callers expect a
                 # sign-in that did not finish to be one of these.
-                if _BROWSER_MISSING in exc.message:
-                    name = launch.browser
-                    msg = (
-                        f"没有找到 Playwright 的 {name} 浏览器。请先运行 "
-                        f"`playwright install {name}`"
-                        f"（在项目里用 `uv run playwright install {name}`）。"
-                    )
-                else:
-                    msg = f"登录页面打不开（{exc.message.splitlines()[0]}）"
+                msg = (
+                    missing_browser_hint(exc, launch.browser)
+                    or f"登录页面打不开（{exc.message.splitlines()[0]}）"
+                )
                 raise RuntimeError(msg) from exc
         return cookies
 

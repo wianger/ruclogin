@@ -24,7 +24,7 @@ BROWSERS = tuple(Browser)
 class LoginSettings(BaseModel):
     username: str = ""
     password: str = Field(default="", repr=False)
-    browser: str = "chromium"
+    browser: Browser = Browser.CHROMIUM
     login_timeout_seconds: int = 300
     check_timeout_seconds: float = 15.0
 
@@ -32,14 +32,15 @@ class LoginSettings(BaseModel):
     # leave its setting at the default.
     model_config = ConfigDict(extra="forbid")
 
-    @field_validator("browser")
+    @field_validator("browser", mode="before")
     @classmethod
-    def normalize_browser(cls, value: str) -> str:
-        browser = value.lower().strip()
-        if browser not in BROWSERS:
+    def normalize_browser(cls, value: object) -> Browser:
+        """Any case and spacing; the error in our words, not pydantic's."""
+        try:
+            return Browser(str(value).lower().strip())
+        except ValueError:
             msg = "browser 只能是 " + "、".join(BROWSERS)
-            raise ValueError(msg)
-        return browser
+            raise ValueError(msg) from None
 
 
 def load_settings(
@@ -55,7 +56,7 @@ def load_settings(
 def write_settings(settings: LoginSettings, paths: LoginPaths | None = None) -> None:
     paths = paths or LoginPaths.create()
     paths.ensure()
-    data = settings.model_dump()
+    data = settings.model_dump(mode="json")
     if not data.get("password"):
         data.pop("password", None)
     # Owner-only before the password goes in, not after.
