@@ -796,10 +796,8 @@ async def test_the_chosen_browser_is_the_one_launched(tmp_path: Path) -> None:
 
     paths = LoginPaths.create(tmp_path)
     settings = LoginSettings(browser="firefox")
-    plan = _LaunchPlan.from_settings(
-        settings,
-        headless=True,
-        profile_dir=paths.browser_profile_dir("jw", settings.browser),
+    plan = _LaunchPlan(
+        settings.browser, True, paths.browser_profile_dir("jw", settings.browser)
     )
     await _launch_persistent_context(cast(Any, FakePlaywright()), plan)
 

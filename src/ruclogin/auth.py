@@ -278,8 +278,6 @@ async def _try_automatic_login(
     Retries only a refusal the page identifies as the captcha; anything else
     is never resubmitted, since repeated wrong passwords lock the account.
     """
-    if not username or not password:
-        return _Failure("没有保存学号和密码", submitted=False)
     for attempt in range(MAX_SUBMISSIONS):
         code = await _read_a_code(page, reader)
         if code is None:
@@ -331,9 +329,9 @@ async def _capture_response_cookies(
 async def _launch_persistent_context(
     playwright: Playwright, launch: _LaunchPlan
 ) -> BrowserContext:
-    engine: BrowserType = getattr(playwright, launch.browser_name)
+    engine: BrowserType = getattr(playwright, launch.browser)
     return await engine.launch_persistent_context(
-        user_data_dir=str(launch.profile_dir), **launch.options
+        user_data_dir=str(launch.profile_dir), headless=launch.headless
     )
 
 
@@ -350,19 +348,9 @@ class _BrowserClosedError(Exception):
 class _LaunchPlan:
     """How to launch the browser: which one, window or not, and whose profile."""
 
-    browser_name: str
-    options: dict[str, Any]
+    browser: str
+    headless: bool
     profile_dir: Path
-
-    @classmethod
-    def from_settings(
-        cls, settings: LoginSettings, *, headless: bool, profile_dir: Path
-    ) -> _LaunchPlan:
-        return cls(
-            browser_name=settings.browser,
-            options={"headless": headless},
-            profile_dir=profile_dir,
-        )
 
 
 def _capture_cookies(context: BrowserContext) -> dict[str, str]:
@@ -665,10 +653,9 @@ class LoginSession:
         With *automatic* false the form is only filled in, never submitted.
         """
         assert self.settings is not None
-        launch = _LaunchPlan.from_settings(
-            self.settings,
-            headless=headless,
-            profile_dir=self.paths.browser_profile_dir(domain, self.settings.browser),
+        browser = self.settings.browser
+        launch = _LaunchPlan(
+            browser, headless, self.paths.browser_profile_dir(domain, browser)
         )
         async with async_playwright() as playwright:
             try:
@@ -729,7 +716,7 @@ class LoginSession:
                 # The network or the browser, not a bug: callers expect a
                 # sign-in that did not finish to be one of these.
                 if _BROWSER_MISSING in exc.message:
-                    name = launch.browser_name
+                    name = launch.browser
                     msg = (
                         f"没有找到 Playwright 的 {name} 浏览器。请先运行 "
                         f"`playwright install {name}`"

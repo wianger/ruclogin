@@ -68,7 +68,7 @@ class LoginPaths:
         """Held by whichever tool is signing in."""
         return self.state_dir / f"{normalize_domain(domain)}.lock"
 
-    def trace_path(self, prefix: str = "login") -> Path:
+    def trace_path(self, prefix: str) -> Path:
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         return self.log_dir / f"{prefix}-{stamp}.zip"
 
