@@ -6,8 +6,6 @@ an account. So a misread is thrown away rather than sent, and a refusal that is
 not positively identified as the captcha's fault ends the attempt.
 """
 
-from __future__ import annotations
-
 import base64
 
 import pytest

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from .paths import LoginPaths
 from .settings import LoginSettings, load_settings, write_settings
 

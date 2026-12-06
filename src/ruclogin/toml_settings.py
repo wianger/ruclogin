@@ -1,7 +1,5 @@
 """Load one TOML table into a pydantic model, with an error naming key and file."""
 
-from __future__ import annotations
-
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path

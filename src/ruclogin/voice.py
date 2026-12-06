@@ -1,7 +1,5 @@
 """Where a sign-in's messages go; the caller decides, the default is a Rich console."""
 
-from __future__ import annotations
-
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol

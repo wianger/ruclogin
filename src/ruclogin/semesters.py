@@ -1,7 +1,5 @@
 """Academic-year codes and labels."""
 
-from __future__ import annotations
-
 from datetime import datetime
 
 
