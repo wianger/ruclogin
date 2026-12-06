@@ -84,6 +84,23 @@ async def test_cookie_check_reports_a_valid_session(
     assert check.state is SessionState.VALID
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"data": [{"xs_name": "某人"}]},  # a field gone from the row
+        {"data": [None]},
+        {"data": "not rows"},
+    ],
+)
+async def test_a_reply_short_of_details_is_still_signed_in(
+    body: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server accepted the session; only the details are missing."""
+    _stub_transport(monkeypatch, lambda _request: httpx2.Response(200, json=body))
+    check = await check_cookies_detailed(_JW_COOKIES, "jw")
+    assert (check.state, check.message) == (SessionState.VALID, "已登录")
+
+
 async def test_cookie_check_calls_a_timeout_unreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

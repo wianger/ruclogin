@@ -24,14 +24,14 @@ def test_paths_command_lists_every_file_it_owns(tmp_path: Path) -> None:
         assert expected in result.output
 
 
-def test_check_without_a_session_exits_nonzero(tmp_path: Path) -> None:
+def test_doctor_without_a_session_exits_nonzero(tmp_path: Path) -> None:
     """It must say what to do, not open a browser to fix it by itself."""
-    result = CliRunner().invoke(app, ["check", *_args(tmp_path)])
+    result = CliRunner().invoke(app, ["doctor", *_args(tmp_path)])
     assert result.exit_code == 1
     assert "ruclogin login" in result.output
 
 
-def test_check_reports_the_signed_in_user(
+def test_doctor_reports_the_signed_in_user(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -45,7 +45,7 @@ def test_check_reports_the_signed_in_user(
         return CookieCheck(state=SessionState.VALID, message="已登录：某人")
 
     monkeypatch.setattr(cli_module, "check_cookies_detailed", signed_in)
-    result = CliRunner().invoke(app, ["check", *_args(tmp_path)])
+    result = CliRunner().invoke(app, ["doctor", *_args(tmp_path)])
 
     assert result.exit_code == 0
     assert "已登录：某人" in result.output

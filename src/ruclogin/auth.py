@@ -469,17 +469,27 @@ async def _ask_who_this_is(
 
 
 def _describe(body: Mapping[str, Any], domain: str) -> str:
-    """Who is signed in. A new student has no grades, and so no row to read."""
-    rows = cast(list[dict[str, Any]], body.get("data") or [])
-    if not rows:
+    """Who is signed in, as far as the reply says.
+
+    The server has already accepted the session by now, so a reply short of
+    a field -- a new student has no grades, and so no row -- only means less
+    to show, never that the server could not be reached.
+    """
+    rows = body.get("data")
+    if not isinstance(rows, list) or not rows:
         return "已登录"
-    if domain == "v":
-        return f"已登录：{rows[-1]['departmentname']} {rows[-1]['username']}"
-    row = rows[0]
-    return (
-        f"已登录：{row['ndzy_name']} {row['xs_name']}，{row['countnum']} 门课 "
-        f"{row['sdxf']} 学分，绩点 {row['pjxfjd']}，专业排名 {row['pm']}"
-    )
+    row = rows[-1] if domain == "v" else rows[0]
+    if not isinstance(row, dict):
+        return "已登录"
+    try:
+        if domain == "v":
+            return f"已登录：{row['departmentname']} {row['username']}"
+        return (
+            f"已登录：{row['ndzy_name']} {row['xs_name']}，{row['countnum']} 门课 "
+            f"{row['sdxf']} 学分，绩点 {row['pjxfjd']}，专业排名 {row['pm']}"
+        )
+    except KeyError:
+        return "已登录"
 
 
 @dataclass(slots=True)

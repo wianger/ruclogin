@@ -194,7 +194,7 @@ def paths(
 
 
 @app.command()
-def check(
+def doctor(
     domain: Annotated[
         str, typer.Option("--domain", help="jw（教务系统）或 v（微人大）。")
     ] = "jw",
