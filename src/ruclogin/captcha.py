@@ -17,14 +17,20 @@ class Recogniser(Protocol):
     def classification(self, image: bytes) -> str: ...
 
 
-def decode_image_source(src: str) -> bytes:
-    """Read the bytes out of an `<img src>`.
+def decode_image_source(src: str) -> bytes | None:
+    """Read the bytes out of an `<img src>`, or None if it holds none.
 
     The captcha arrives as a `data:` URI already in the page, so reading it
-    costs no request and cannot be seen as one.
+    costs no request and cannot be seen as one. Anything else -- an address,
+    or a URI whose data is cut short -- is an image that cannot be read,
+    not a reason to abandon the sign-in.
     """
-    _, _, payload = src.partition(",")
-    return base64.b64decode(payload)
+    _, comma, payload = src.partition(",")
+    try:
+        image = base64.b64decode(payload)
+    except ValueError:
+        return None
+    return image if comma and image else None
 
 
 def looks_like_a_code(text: str) -> bool:

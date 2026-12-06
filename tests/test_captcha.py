@@ -41,6 +41,57 @@ def test_the_image_comes_out_of_the_page_itself() -> None:
 
 
 @pytest.mark.parametrize(
+    "src",
+    [
+        "data:image/png;base64,abc",  # cut short: not a multiple of four
+        "data:image/png;base64,",
+        "https://jw.ruc.edu.cn/captcha.png",
+        "",
+    ],
+)
+def test_an_image_that_holds_no_data_reads_as_none(src: str) -> None:
+    """Not a crash: the sign-in falls back to the window instead."""
+    assert decode_image_source(src) is None
+
+
+async def test_a_broken_captcha_image_is_unreadable_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from typing import Any, cast
+
+    from ruclogin.auth import MAX_REFRESHES, _read_a_code
+
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _seconds: real_sleep(0))
+
+    class Element:
+        refreshed = 0
+
+        async def get_attribute(self, _name: str, **_kwargs: object) -> str:
+            return "data:image/png;base64,abc"
+
+        async def click(self, **_kwargs: object) -> None:
+            self.refreshed += 1
+
+    element = Element()
+
+    class Locator:
+        first = element
+
+    class Page:
+        def locator(self, _selector: str) -> Locator:
+            return Locator()
+
+    recogniser = StubRecogniser("a7Kq")
+    reader = CaptchaReader(recogniser)
+    assert await _read_a_code(cast(Any, Page()), reader) is None
+    # Each broken image was refreshed, and none reached the reader.
+    assert element.refreshed == MAX_REFRESHES
+    assert recogniser.seen == []
+
+
+@pytest.mark.parametrize(
     ("text", "valid"),
     [
         ("a7Kq", True),

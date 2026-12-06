@@ -207,7 +207,8 @@ async def _read_a_code(page: Page, reader: CaptchaReader) -> str | None:
             return None
         if not source:
             return None
-        code = reader.read(decode_image_source(source))
+        image = decode_image_source(source)
+        code = None if image is None else reader.read(image)
         if code is not None:
             return code
         with suppress(PlaywrightError):
