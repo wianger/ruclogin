@@ -791,7 +791,7 @@ class LoginSession:
     async def saved_session(self, domain: str = "v") -> dict[str, str] | None:
         """The session on disk, if there is a usable one. Never signs in.
 
-        For read-only callers such as `check`.
+        For read-only callers such as `doctor`.
         """
         domain = normalize_domain(domain)
         for cookies in [
