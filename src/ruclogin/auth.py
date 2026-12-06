@@ -26,7 +26,6 @@ from playwright.async_api import (
     async_playwright,
 )
 from playwright.async_api import Error as PlaywrightError
-from rich.console import Console
 
 from .captcha import (
     CaptchaReader,
@@ -500,16 +499,12 @@ class LoginSession:
     paths: LoginPaths = field(default_factory=LoginPaths.create)
     settings: LoginSettings | None = None
     captcha_reader: CaptchaReader = field(default_factory=CaptchaReader)
-    console: Console = field(default_factory=Console)
-    """Where the CLI's lines go. Kept so a caller with one Console for
-    everything on screen can hand it over; `voice` is built from it."""
-    voice: Voice | None = None
-    """Where everything said goes. Defaults to the console."""
-    _speaker: Voice = field(init=False)
+    voice: Voice = field(default_factory=ConsoleVoice)
+    """Where everything said goes. A caller with a screen of its own -- a
+    console it prints to, a live dashboard -- hands over a voice for it."""
 
     def __post_init__(self) -> None:
         self.paths.ensure()
-        self._speaker = self.voice or ConsoleVoice(self.console)
         if self.settings is None:
             self.settings = load_settings(self.paths)
 
@@ -551,7 +546,7 @@ class LoginSession:
             await lock.acquire(timeout=0)
         except Timeout:
             # Waiting in silence for another tool's window looks like a hang.
-            self._speaker.say("另一个工具正在登录，请稍等……")
+            self.voice.say("另一个工具正在登录，请稍等……")
             try:
                 await lock.acquire(timeout=-1 if deadline is None else _left(deadline))
             except Timeout:
@@ -624,7 +619,7 @@ class LoginSession:
             except (TimeoutError, RuntimeError) as exc:
                 if not wait_for_human:
                     raise
-                self._speaker.say(
+                self.voice.say(
                     f"[yellow]自动登录没有成功（{exc}）。[/yellow]正在打开浏览器窗口。"
                 )
         return await self._sign_in_once(
@@ -680,7 +675,7 @@ class LoginSession:
                         else _Failure("没有自动提交", submitted=False)
                     )
                     if failure is not None and wait_for_human:
-                        self._speaker.say(
+                        self.voice.say(
                             "[bold]请在浏览器窗口里完成统一身份认证。[/bold]\n"
                             "验证码、扫码或二次验证需要你来完成。"
                             "登录成功后会自动保存，浏览器也会自动关闭，这里不用再确认。"
@@ -748,7 +743,7 @@ class LoginSession:
                 trace_path = self.paths.trace_path(f"ruclogin-{domain}")
                 with suppress(PlaywrightError):
                     await context.tracing.stop(path=str(trace_path))
-                    self._speaker.say(f"Playwright 跟踪记录已保存到 {trace_path}")
+                    self.voice.say(f"Playwright 跟踪记录已保存到 {trace_path}")
             with suppress(PlaywrightError):
                 await context.close()
 
@@ -766,7 +761,7 @@ class LoginSession:
         *seconds* raises `TimeoutError`.
         """
         deadline = time.monotonic() + seconds
-        with self._speaker.status("等待登录……") as status:
+        with self.voice.status("等待登录……") as status:
             # Looks at least once, even with no time to wait.
             while True:
                 try:

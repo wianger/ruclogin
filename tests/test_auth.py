@@ -24,6 +24,7 @@ from ruclogin.auth import (
 )
 from ruclogin.paths import LoginPaths
 from ruclogin.settings import LoginSettings, load_settings, write_settings
+from ruclogin.voice import ConsoleVoice
 
 
 def test_required_cookies() -> None:
@@ -171,7 +172,7 @@ def test_session_files_are_owner_only(tmp_path: Path) -> None:
 def _session_with_credentials(tmp_path: Path) -> LoginSession:
     paths = LoginPaths.create(tmp_path)
     write_settings(LoginSettings(username="2021201212"), paths)
-    return LoginSession(paths=paths, console=Console(file=StringIO()))
+    return LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
 
 
 # Whether each attempt was allowed to submit the form.
@@ -249,7 +250,7 @@ async def test_without_credentials_the_window_opens_at_once(
 ) -> None:
     """There is nothing to submit, so a headless browser could only wait."""
     session = LoginSession(
-        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
     )
     attempts = _record_attempts(monkeypatch, [{"SESSION": "s"}])
 
@@ -293,7 +294,7 @@ async def test_the_session_poll_saves_the_moment_the_cookies_appear(
 
     monkeypatch.setattr(asyncio, "sleep", no_sleep)
     session = LoginSession(
-        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
     )
     context = _FakeContext(after=3)
 
@@ -311,7 +312,7 @@ async def test_no_time_to_wait_still_looks_once(tmp_path: Path) -> None:
     """After an attempt that submitted nothing there is nothing to settle, but
     a profile signed in already still counts."""
     session = LoginSession(
-        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
     )
 
     signed_in = _FakeContext(after=1)
@@ -330,7 +331,7 @@ async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> No
     from ruclogin.auth import _BrowserClosedError
 
     session = LoginSession(
-        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
     )
 
     with pytest.raises(_BrowserClosedError):
@@ -537,9 +538,9 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
     screens = [StringIO(), StringIO()]
     both = await asyncio.gather(
         *(
-            LoginSession(paths=paths, console=Console(file=screen)).interactive_login(
-                "jw", username="u", password="p", wait_for_human=False
-            )
+            LoginSession(
+                paths=paths, voice=ConsoleVoice(Console(file=screen))
+            ).interactive_login("jw", username="u", password="p", wait_for_human=False)
             for screen in screens
         )
     )
@@ -586,7 +587,7 @@ async def test_a_rejected_saved_password_is_forgotten(
 
     paths = LoginPaths.create(tmp_path)
     write_settings(LoginSettings(username="2021201212", password="old"), paths)
-    session = LoginSession(paths=paths, console=Console(file=StringIO()))
+    session = LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
     _record_attempts(monkeypatch, [WrongPasswordError()])
 
     with pytest.raises(WrongPasswordError, match="保存的密码已清除"):
@@ -605,7 +606,7 @@ async def test_a_rejected_password_given_by_hand_leaves_the_saved_one(
 
     paths = LoginPaths.create(tmp_path)
     write_settings(LoginSettings(username="2021201212", password="saved"), paths)
-    session = LoginSession(paths=paths, console=Console(file=StringIO()))
+    session = LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
     _record_attempts(monkeypatch, [WrongPasswordError()])
 
     with pytest.raises(WrongPasswordError) as raised:
