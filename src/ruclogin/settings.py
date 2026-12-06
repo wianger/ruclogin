@@ -52,8 +52,8 @@ def load_settings(
 def write_settings(settings: LoginSettings, paths: LoginPaths | None = None) -> None:
     paths = paths or LoginPaths.create()
     paths.ensure()
-    data = settings.model_dump(mode="json")
-    if not data.get("password"):
-        data.pop("password", None)
+    # Only what differs from the defaults: a default written down would
+    # outlive a change to it, and a removed setting would be left behind.
+    data = settings.model_dump(mode="json", exclude_defaults=True)
     # Whole or not at all: cut short, it would take the password with it.
     write_atomically(paths.config_file, tomli_w.dumps({"login": data}))
