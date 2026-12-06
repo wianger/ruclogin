@@ -255,6 +255,15 @@ class AccountLockedError(RuntimeError):
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _Failure:
+    """Why an automatic attempt did not sign in, for the user."""
+
+    reason: str
+    submitted: bool
+    """Whether the form went in. If not, there is nothing to wait for."""
+
+
 async def _try_automatic_login(
     page: Page,
     *,
@@ -262,7 +271,7 @@ async def _try_automatic_login(
     password: str,
     reader: CaptchaReader,
     signed_in: Callable[[], Awaitable[bool]],
-) -> str | None:
+) -> _Failure | None:
     """Fill the form and submit, at most `MAX_SUBMISSIONS` times.
 
     Returns None once signed in, otherwise why not, in words for the user.
@@ -270,17 +279,22 @@ async def _try_automatic_login(
     is never resubmitted, since repeated wrong passwords lock the account.
     """
     if not username or not password:
-        return "没有保存学号和密码"
+        return _Failure("没有保存学号和密码", submitted=False)
     for attempt in range(MAX_SUBMISSIONS):
         code = await _read_a_code(page, reader)
         if code is None:
-            return "验证码识别不出来，或登录页面上找不到验证码"
+            return _Failure(
+                "验证码识别不出来，或登录页面上找不到验证码", submitted=attempt > 0
+            )
         try:
             await _try_prefill(page, username, password)
             await page.locator(CAPTCHA_INPUT).first.fill(code, timeout=2_000)
             await page.locator(LOGIN_BUTTON).first.click(timeout=2_000)
         except PlaywrightError as exc:
-            return f"登录表单填写失败：{exc.message.splitlines()[0]}"
+            return _Failure(
+                f"登录表单填写失败：{exc.message.splitlines()[0]}",
+                submitted=attempt > 0,
+            )
         await asyncio.sleep(1.5)
         if await signed_in():
             LOGGER.info("第 %s 次自动登录成功。", attempt + 1)
@@ -292,12 +306,13 @@ async def _try_automatic_login(
         if refusal is Refusal.CREDENTIALS:
             raise WrongPasswordError
         if refusal is not Refusal.CAPTCHA:
-            return (
+            return _Failure(
                 f"登录页面提示：{text}"
                 if text
-                else "提交后页面没有登录，也没有说明原因"
+                else "提交后页面没有登录，也没有说明原因",
+                submitted=True,
             )
-    return f"连续 {MAX_SUBMISSIONS} 次验证码都没有通过"
+    return _Failure(f"连续 {MAX_SUBMISSIONS} 次验证码都没有通过", submitted=True)
 
 
 async def _capture_response_cookies(
@@ -675,7 +690,7 @@ class LoginSession:
                             signed_in=lambda: _has_session(context, captured, domain),
                         )
                         if automatic
-                        else "没有自动提交"
+                        else _Failure("没有自动提交", submitted=False)
                     )
                     if failure is not None and wait_for_human:
                         self._speaker.say(
@@ -691,7 +706,11 @@ class LoginSession:
                             seconds=(
                                 self.settings.login_timeout_seconds
                                 if wait_for_human
+                                # Nothing went in, so nothing will settle: one
+                                # look, for a profile that was signed in already.
                                 else SETTLE_SECONDS
+                                if failure is None or failure.submitted
+                                else 0
                             ),
                         )
                     except TimeoutError:
@@ -699,7 +718,7 @@ class LoginSession:
                             raise
                         # Nobody was asked to wait for anything: the reason
                         # is what went wrong with the form, not the clock.
-                        raise RuntimeError(failure) from None
+                        raise RuntimeError(failure.reason) from None
             except _BrowserClosedError:
                 msg = (
                     "登录完成前浏览器就被关掉了，没能保存登录状态。"
@@ -761,7 +780,8 @@ class LoginSession:
         """
         deadline = time.monotonic() + seconds
         with self._speaker.status("等待登录……") as status:
-            while time.monotonic() < deadline:
+            # Looks at least once, even with no time to wait.
+            while True:
                 try:
                     cookies = await _session_cookies(context, captured)
                 except PlaywrightError:
@@ -769,6 +789,8 @@ class LoginSession:
                 if has_required_cookies(cookies, domain):
                     await self._save(context, domain, cookies)
                     return cookies
+                if time.monotonic() >= deadline:
+                    break
                 remaining = int(deadline - time.monotonic())
                 status.update(f"等待登录……（还剩 {remaining} 秒）")
                 await asyncio.sleep(1)

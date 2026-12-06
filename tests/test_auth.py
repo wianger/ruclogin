@@ -307,6 +307,25 @@ async def test_the_session_poll_saves_the_moment_the_cookies_appear(
     assert session.paths.storage_state_path("jw").exists()
 
 
+async def test_no_time_to_wait_still_looks_once(tmp_path: Path) -> None:
+    """After an attempt that submitted nothing there is nothing to settle, but
+    a profile signed in already still counts."""
+    session = LoginSession(
+        paths=LoginPaths.create(tmp_path), console=Console(file=StringIO())
+    )
+
+    signed_in = _FakeContext(after=1)
+    cookies = await session._await_session(
+        cast(Any, signed_in), {}, domain="jw", seconds=0
+    )
+    assert cookies == {"SESSION": "s", "token": "t"}
+
+    signed_out = _FakeContext(after=2)
+    with pytest.raises(TimeoutError):
+        await session._await_session(cast(Any, signed_out), {}, domain="jw", seconds=0)
+    assert signed_out.polls == 1
+
+
 async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> None:
     from ruclogin.auth import _BrowserClosedError
 
@@ -657,7 +676,7 @@ async def _try_with(
     code: str | None,
     alerts: list[str],
     signs_in_after: int | None = None,
-) -> str | None:
+) -> Any:
     """Run the automatic attempt against *form*; *alerts* is the page's
     reply to each submission in turn."""
     from ruclogin import auth
@@ -703,7 +722,8 @@ async def test_a_wrong_captcha_is_submitted_at_most_three_times(
     )
     assert form.submitted == MAX_SUBMISSIONS == 3
     assert reason is not None
-    assert "3 次验证码都没有通过" in reason
+    assert "3 次验证码都没有通过" in reason.reason
+    assert reason.submitted
 
 
 async def test_a_wrong_captcha_is_tried_again_until_it_works(
@@ -725,7 +745,9 @@ async def test_an_unreadable_captcha_is_never_submitted(
     reason = await _try_with(monkeypatch, form, code=None, alerts=[])
     assert form.submitted == 0
     assert reason is not None
-    assert "验证码识别不出来" in reason
+    assert "验证码识别不出来" in reason.reason
+    # So there is nothing to wait for before the window opens.
+    assert not reason.submitted
 
 
 async def test_an_unknown_refusal_stops_after_one_submission(
@@ -738,7 +760,7 @@ async def test_an_unknown_refusal_stops_after_one_submission(
     form = _FakeForm()
     reason = await _try_with(monkeypatch, form, code="a7Kq", alerts=["系统维护中"] * 3)
     assert form.submitted == 1
-    assert reason == "登录页面提示：系统维护中"
+    assert reason.reason == "登录页面提示：系统维护中"
 
 
 async def test_a_wrong_password_is_submitted_once(
