@@ -1,6 +1,6 @@
 [build-system]
-requires = ["hatchling>=1.27"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
 
 [project]
 name = "ruclogin"
@@ -37,21 +37,6 @@ Repository = "https://github.com/wianger/ruclogin.git"
 
 [project.scripts]
 ruclogin = "ruclogin.cli:entry_point"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/ruclogin"]
-
-[tool.hatch.build.targets.sdist]
-include = [
-    "LICENSE",
-    "README.md",
-    "pyproject.toml",
-    "src/ruclogin",
-]
-exclude = [
-    "**/__pycache__",
-    "**/*.py[cod]",
-]
 
 [tool.deptry]
 known_first_party = ["ruclogin"]
