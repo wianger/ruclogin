@@ -1,3 +1,6 @@
+import os
+import tempfile
+import time
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,6 +20,37 @@ def restrict_to_owner(path: Path) -> None:
     """
     with suppress(OSError):
         path.chmod(0o700 if path.is_dir() else 0o600)
+
+
+def write_atomically(path: Path, content: str | bytes) -> None:
+    """Replace *path* with *content* in one step, or leave it as it was.
+
+    A write cut short must not leave half a config or an empty course list,
+    so a sibling file is written and renamed over the original; another
+    process never reads half of it either. The sibling is owner-only from
+    the start (mkstemp's 0600): what goes through here is a password, a
+    session or a captured request.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    scratch = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        for attempt in range(5):
+            try:
+                scratch.replace(path)
+                return
+            except PermissionError:
+                # Windows refuses while another process has the file open.
+                if attempt == 4:
+                    raise
+                time.sleep(0.1)
+    finally:
+        scratch.unlink(missing_ok=True)
 
 
 def normalize_domain(domain: str) -> str:

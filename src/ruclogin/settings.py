@@ -4,7 +4,7 @@ from typing import Any
 import tomli_w
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .paths import LoginPaths, restrict_to_owner
+from .paths import LoginPaths, write_atomically
 from .toml_settings import build, read_table
 
 
@@ -56,7 +56,5 @@ def write_settings(settings: LoginSettings, paths: LoginPaths | None = None) -> 
     data = settings.model_dump(mode="json")
     if not data.get("password"):
         data.pop("password", None)
-    # Owner-only before the password goes in, not after.
-    paths.config_file.touch(mode=0o600)
-    restrict_to_owner(paths.config_file)
-    paths.config_file.write_text(tomli_w.dumps({"login": data}), encoding="utf-8")
+    # Whole or not at all: cut short, it would take the password with it.
+    write_atomically(paths.config_file, tomli_w.dumps({"login": data}))

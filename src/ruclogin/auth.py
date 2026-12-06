@@ -1,9 +1,7 @@
 import asyncio
 import json
 import logging
-import os
 import shutil
-import tempfile
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
@@ -33,7 +31,7 @@ from .captcha import (
     decode_image_source,
 )
 from .credentials import forget_password, get_username_and_password
-from .paths import LoginPaths, normalize_domain
+from .paths import LoginPaths, normalize_domain, write_atomically
 from .semesters import gen_semester_codes
 from .settings import BROWSERS, LoginSettings, load_settings
 from .voice import ConsoleVoice, Voice
@@ -115,24 +113,8 @@ def load_storage_cookies(paths: LoginPaths, domain: str) -> dict[str, str]:
 
 
 def _write_private(path: Path, data: object) -> None:
-    """Write JSON only the owner can read, renamed into place so another tool
-    never reads half of it."""
-    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    scratch = Path(name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            json.dump(data, file, indent=2, sort_keys=True)
-        for attempt in range(5):
-            try:
-                scratch.replace(path)
-                break
-            except PermissionError:
-                # Windows refuses while another process has the file open.
-                if attempt == 4:
-                    raise
-                time.sleep(0.1)
-    finally:
-        scratch.unlink(missing_ok=True)
+    """Write JSON only the owner can read, whole or not at all."""
+    write_atomically(path, json.dumps(data, indent=2, sort_keys=True))
 
 
 def write_cookie_cache(paths: LoginPaths, domain: str, cookies: dict[str, str]) -> None:
