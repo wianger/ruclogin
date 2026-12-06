@@ -6,7 +6,9 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 from .auth import (
     CookieCheck,
@@ -47,17 +49,21 @@ app = typer.Typer(
 
 
 def _show_paths(paths: LoginPaths) -> None:
-    table = Table("项目", "路径")
-    table.add_row("配置", str(paths.config_file))
-    table.add_row("状态", str(paths.state_dir))
-    table.add_row("日志", str(paths.log_dir))
-    table.add_row("jw cookies", str(paths.cookie_cache_path("jw")))
-    table.add_row("jw storage_state", str(paths.storage_state_path("jw")))
     browser = load_settings(paths).browser
-    table.add_row("jw profile", str(paths.browser_profile_dir("jw", browser)))
-    table.add_row("v cookies", str(paths.cookie_cache_path("v")))
-    table.add_row("v storage_state", str(paths.storage_state_path("v")))
-    table.add_row("v profile", str(paths.browser_profile_dir("v", browser)))
+    table = Table("项目", "路径")
+    for name, path in [
+        ("配置", paths.config_file),
+        ("状态", paths.state_dir),
+        ("日志", paths.log_dir),
+        ("jw cookies", paths.cookie_cache_path("jw")),
+        ("jw storage_state", paths.storage_state_path("jw")),
+        ("jw profile", paths.browser_profile_dir("jw", browser)),
+        ("v cookies", paths.cookie_cache_path("v")),
+        ("v storage_state", paths.storage_state_path("v")),
+        ("v profile", paths.browser_profile_dir("v", browser)),
+    ]:
+        # Text, not a string: a cell's string is read as markup.
+        table.add_row(name, Text(str(path)))
     console.print(table)
 
 
@@ -176,7 +182,7 @@ def credentials(
         password,
         paths=paths,
     )
-    console.print(f"已保存 [bold]{name}[/bold] 的学号和密码。")
+    console.print(f"已保存 [bold]{escape(name)}[/bold] 的学号和密码。")
     console.print(
         "[dim]之后 `ruclogin login` 会先尝试自动登录，不成功再打开浏览器。[/dim]"
     )
@@ -215,7 +221,8 @@ def doctor(
     if result.state is SessionState.EXPIRED:
         console.print("[red]未登录，请先运行 `ruclogin login`。[/red]")
         raise typer.Exit(1)
-    console.print(result.message or "登录状态有效。")
+    # What the server says about the student, printed as it is.
+    console.print(result.message or "登录状态有效。", markup=False)
 
 
 @app.command("logout")
@@ -263,13 +270,20 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
                 domain=domain, trace=trace
             )
     except RuntimeError as exc:
-        console.print(f"[red]{exc}[/red]")
+        print_error(exc)
         # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
         # escapes with a traceback.
         raise SystemExit(1) from None
     check = await check_cookies_detailed(cookies, domain)
     message = check.message
-    console.print(message or "已保存登录状态，但检查接口没有返回可用的信息。")
+    console.print(
+        message or "已保存登录状态，但检查接口没有返回可用的信息。", markup=False
+    )
+
+
+def print_error(exc: BaseException) -> None:
+    """An error as it is: its text may hold brackets that are not markup."""
+    console.print(Text(str(exc), style="red"))
 
 
 # Failures a user can act on: a bad config file, an unreachable server, a
@@ -282,7 +296,7 @@ def entry_point() -> None:
     try:
         app()
     except EXPECTED_FAILURES as exc:
-        console.print(f"[red]{exc}[/red]")
+        print_error(exc)
         # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
         # escapes with a traceback.
         raise SystemExit(1) from None

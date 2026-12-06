@@ -24,6 +24,7 @@ from playwright.async_api import (
     async_playwright,
 )
 from playwright.async_api import Error as PlaywrightError
+from rich.markup import escape
 
 from .captcha import (
     CaptchaReader,
@@ -636,7 +637,8 @@ class LoginSession:
                 if not wait_for_human:
                     raise
                 self.voice.say(
-                    f"[yellow]自动登录没有成功（{exc}）。[/yellow]正在打开浏览器窗口。"
+                    f"[yellow]自动登录没有成功（{escape(str(exc))}）。[/yellow]"
+                    "正在打开浏览器窗口。"
                 )
         return await self._sign_in_once(
             domain,
@@ -754,7 +756,9 @@ class LoginSession:
                 trace_path = self.paths.trace_path(f"ruclogin-{domain}")
                 with suppress(PlaywrightError):
                     await context.tracing.stop(path=str(trace_path))
-                    self.voice.say(f"Playwright 跟踪记录已保存到 {trace_path}")
+                    self.voice.say(
+                        f"Playwright 跟踪记录已保存到 {escape(str(trace_path))}"
+                    )
             with suppress(PlaywrightError):
                 await context.close()
 

@@ -15,7 +15,7 @@ class Status(Protocol):
 
 class Voice(Protocol):
     def say(self, text: str) -> None:
-        """One line, Rich markup allowed."""
+        """One line, Rich markup allowed: escape any outside text in it."""
         ...
 
     def status(self, text: str) -> AbstractContextManager[Status]:

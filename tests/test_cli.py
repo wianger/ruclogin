@@ -248,3 +248,47 @@ def test_an_empty_answer_after_a_wrong_password_stops(
     assert result.exit_code == 1
     assert len(tries) == 1
     assert "没有输入新密码" in result.output
+
+
+def test_an_error_is_printed_as_it_is(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Pydantic's "[type=..., input_value=...]" is not markup, and "[/x]" in an
+    error must not crash the printing of it."""
+    paths = LoginPaths.create(tmp_path)
+    paths.ensure()
+    paths.config_file.write_text(
+        '[login]\nusername = "[/x]"\nlogin_timeout_seconds = "soon"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli_module.console, "width", 300)
+    monkeypatch.setattr(
+        "sys.argv", ["ruclogin", "paths", "--config-dir", str(tmp_path)]
+    )
+
+    with pytest.raises(SystemExit):
+        cli_module.entry_point()
+
+    assert "[type=int_parsing, input_value='soon'" in capsys.readouterr().out
+
+
+def test_doctor_prints_what_the_server_says_as_it_is(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths = LoginPaths.create(tmp_path / "[/x]")
+    paths.ensure()
+    paths.cookie_cache_path("jw").write_text(
+        '{"SESSION": "s", "token": "t"}', encoding="utf-8"
+    )
+
+    async def signed_in(*_args: object, **_kwargs: object) -> CookieCheck:
+        return CookieCheck(state=SessionState.VALID, message="已登录：[b]某人[/x]")
+
+    monkeypatch.setattr(cli_module, "check_cookies_detailed", signed_in)
+    result = CliRunner().invoke(app, ["doctor", "--config-dir", str(tmp_path / "[/x]")])
+
+    assert result.exit_code == 0
+    assert "已登录：[b]某人[/x]" in result.output
