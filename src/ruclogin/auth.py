@@ -169,6 +169,8 @@ MAX_SUBMISSIONS = 3
 MAX_REFRESHES = 20
 # Long enough for cookies to settle after an automatic sign-in.
 SETTLE_SECONDS = 8.0
+# How long a person has to sign in by hand in the window.
+HUMAN_SIGN_IN_SECONDS = 300.0
 # What an attempt with nobody to finish it may take in all.
 AUTOMATIC_SIGN_IN_SECONDS = 60.0
 # How long a session check waits for the server. One value for every caller:
@@ -686,7 +688,7 @@ class LoginSession:
                             captured,
                             domain=domain,
                             seconds=(
-                                self.settings.login_timeout_seconds
+                                HUMAN_SIGN_IN_SECONDS
                                 if wait_for_human
                                 # Nothing went in, so nothing will settle: one
                                 # look, for a profile that was signed in already.

@@ -260,7 +260,7 @@ def test_an_error_is_printed_as_it_is(
     paths = LoginPaths.create(tmp_path)
     paths.ensure()
     paths.config_file.write_text(
-        '[login]\nusername = "[/x]"\nlogin_timeout_seconds = "soon"\n',
+        '[login]\nusername = "[/x]"\npassword = 1\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(cli_module.console, "width", 300)
@@ -271,7 +271,9 @@ def test_an_error_is_printed_as_it_is(
     with pytest.raises(SystemExit):
         cli_module.entry_point()
 
-    assert "[type=int_parsing, input_value='soon'" in capsys.readouterr().out
+    assert (
+        "[type=string_type, input_value=1, input_type=int]" in capsys.readouterr().out
+    )
 
 
 def test_doctor_prints_what_the_server_says_as_it_is(
