@@ -4,7 +4,7 @@
 
 ## 安装
 
-需要 Python 3.12 以上、[uv](https://docs.astral.sh/uv/)，以及这个私有仓库的访问权限。
+需要 Python 3.14 以上、[uv](https://docs.astral.sh/uv/)，以及这个私有仓库的访问权限。
 
 作为命令安装（`--with-executables-from playwright` 把同一版本的 `playwright` 命令也装上）：
 

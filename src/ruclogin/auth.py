@@ -88,7 +88,7 @@ def _load_json(path: Path) -> dict[str, Any]:
     try:
         with path.open("r", encoding="utf-8") as file:
             data = cast(object, json.load(file))
-    except (ValueError, UnicodeDecodeError):
+    except ValueError, UnicodeDecodeError:
         # Unreadable is as good as absent: signing in again writes a new one.
         LOGGER.warning("%s 已损坏，当作没有保存", path)
         return {}
@@ -436,7 +436,7 @@ async def check_cookies_detailed(
         if str(body.get("errorCode", "")).startswith(JW_UNAUTHORISED):
             return CookieCheck(SessionState.EXPIRED)
         return CookieCheck(SessionState.VALID, _describe(body, domain))
-    except (httpx2.HTTPError, ValueError, AttributeError, LookupError):
+    except httpx2.HTTPError, ValueError, AttributeError, LookupError:
         return CookieCheck(SessionState.UNREACHABLE)
 
 
