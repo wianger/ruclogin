@@ -188,6 +188,9 @@ MAX_REFRESHES = 20
 SETTLE_SECONDS = 8.0
 # What an attempt with nobody to finish it may take in all.
 AUTOMATIC_SIGN_IN_SECONDS = 60.0
+# How long a session check waits for the server. One value for every caller:
+# rucourse plans the gaps between its rounds around it.
+CHECK_TIMEOUT_SECONDS = 30.0
 
 
 async def _read_a_code(page: Page, reader: CaptchaReader) -> str | None:
@@ -429,7 +432,7 @@ async def check_cookies_detailed(
     cookies: dict[str, str],
     domain: str = "v",
     *,
-    timeout: float = 15.0,
+    timeout: float = CHECK_TIMEOUT_SECONDS,
 ) -> CookieCheck:
     """Whether the server still accepts a session.
 
@@ -820,12 +823,9 @@ class LoginSession:
         Pass ``wait_for_human=False`` where nobody is at the computer: a sign-in
         that cannot finish on its own then raises instead of opening a window.
         """
-        assert self.settings is not None
         saved = await self.saved_session(domain)
         if saved is not None:
-            check = await check_cookies_detailed(
-                saved, domain, timeout=self.settings.check_timeout_seconds
-            )
+            check = await check_cookies_detailed(saved, domain)
             # An unreachable server has said nothing against the session, and
             # could not be signed in to either.
             if check.state is not SessionState.EXPIRED:

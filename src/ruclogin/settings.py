@@ -24,7 +24,6 @@ class LoginSettings(BaseModel):
     password: str = Field(default="", repr=False)
     browser: Browser = Browser.CHROMIUM
     login_timeout_seconds: int = 300
-    check_timeout_seconds: float = 15.0
 
     # Unknown keys are errors: a misspelt or renamed key must not silently
     # leave its setting at the default.

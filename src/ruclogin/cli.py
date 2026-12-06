@@ -205,9 +205,8 @@ def doctor(
 ) -> None:
     """检查保存的登录状态是否还有效。"""
     paths = LoginPaths.create(config_dir)
-    settings = load_settings(paths)
-    session = LoginSession(paths=paths, settings=settings)
-    result = asyncio.run(_check(session, domain, settings.check_timeout_seconds))
+    session = LoginSession(paths=paths)
+    result = asyncio.run(_check(session, domain))
     if result.state is SessionState.UNREACHABLE:
         # "Sign in again" is the wrong advice when the check never got an
         # answer: the saved session was not given a chance to prove itself.
@@ -236,12 +235,12 @@ def _logout(paths: LoginPaths) -> None:
     console.print("已删除登录状态、跟踪记录和学号密码。")
 
 
-async def _check(session: LoginSession, domain: str, timeout: float) -> CookieCheck:
+async def _check(session: LoginSession, domain: str) -> CookieCheck:
     cookies = await session.saved_session(domain)
     if not cookies:
         # Nothing saved is not the server's verdict; there is nothing to check.
         return CookieCheck(state=SessionState.EXPIRED)
-    return await check_cookies_detailed(cookies, domain, timeout=timeout)
+    return await check_cookies_detailed(cookies, domain)
 
 
 async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
@@ -268,9 +267,7 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
         # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
         # escapes with a traceback.
         raise SystemExit(1) from None
-    check = await check_cookies_detailed(
-        cookies, domain, timeout=settings.check_timeout_seconds
-    )
+    check = await check_cookies_detailed(cookies, domain)
     message = check.message
     console.print(message or "已保存登录状态，但检查接口没有返回可用的信息。")
 
