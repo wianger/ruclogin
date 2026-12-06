@@ -21,7 +21,8 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ty check
       - run: uv run deptry src
-      - run: uv run pip-audit
+      # Experimental in uv 0.13, hence the preview flag.
+      - run: uv audit --locked --preview-features audit-command
       - run: uv run pytest
       - name: Audit the workflows
         run: uvx zizmor@1.33.1 --format=github .github/workflows
