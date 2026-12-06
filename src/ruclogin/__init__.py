@@ -9,11 +9,13 @@ from .auth import (
     check_cookies_detailed,
 )
 from .credentials import get_username_and_password, update_username_and_password
+from .settings import Browser
 from .voice import ConsoleVoice, Status, Voice
 
 __all__ = [
     "AUTOMATIC_SIGN_IN_SECONDS",
     "AccountLockedError",
+    "Browser",
     "ConsoleVoice",
     "CookieCheck",
     "LoginSession",

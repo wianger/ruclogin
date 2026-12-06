@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any
 
 import tomli_w
@@ -8,8 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .paths import LoginPaths, restrict_to_owner
 from .toml_settings import build, read_table
 
-# Only browsers Playwright downloads itself: their versions always match it.
-BROWSERS = ("chromium", "firefox", "webkit")
+
+class Browser(StrEnum):
+    """Only browsers Playwright downloads itself: their versions always match it."""
+
+    CHROMIUM = "chromium"
+    FIREFOX = "firefox"
+    WEBKIT = "webkit"
+
+
+BROWSERS = tuple(Browser)
 
 
 class LoginSettings(BaseModel):

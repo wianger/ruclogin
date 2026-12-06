@@ -86,8 +86,12 @@ def test_login_saves_the_browser_choice_before_signing_in(
 
 
 def test_login_rejects_an_unknown_browser(tmp_path: Path) -> None:
+    """Named as the option's mistake, with the choices -- not the config file's."""
     result = CliRunner().invoke(app, ["login", "--browser", "chrome", *_args(tmp_path)])
-    assert result.exit_code != 0
+    assert result.exit_code == 2
+    assert "chromium" in result.output
+    assert "webkit" in result.output
+    assert "设置有误" not in result.output
 
 
 def test_credentials_says_why_it_cannot_ask_without_a_terminal(

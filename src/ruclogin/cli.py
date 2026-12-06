@@ -23,7 +23,7 @@ from .credentials import (
     update_username_and_password,
 )
 from .paths import LoginPaths
-from .settings import load_settings, write_settings
+from .settings import Browser, load_settings, write_settings
 
 # Set these to store credentials without a terminal to type them at.
 USERNAME_VARIABLE = "RUCLOGIN_USERNAME"
@@ -108,9 +108,11 @@ def login(
         ),
     ] = False,
     browser: Annotated[
-        str | None,
+        Browser | None,
         typer.Option(
-            "--browser", help="Playwright 下载的 chromium（默认）、firefox 或 webkit。"
+            "--browser",
+            case_sensitive=False,
+            help="用 Playwright 下载的哪个浏览器登录，默认 chromium。会保存下来。",
         ),
     ] = None,
     config_dir: Annotated[
@@ -132,11 +134,11 @@ def sign_in(
     *,
     domain: str = "jw",
     trace: bool = False,
-    browser: str | None = None,
+    browser: Browser | None = None,
 ) -> None:
     """Everything `ruclogin login` does, for another CLI (`rucourse`) to reuse."""
     if browser:
-        settings = load_settings(paths, {"browser": browser.lower()})
+        settings = load_settings(paths, {"browser": browser.value})
         write_settings(settings, paths)
     paths.ensure()
     _offer_to_store_credentials(paths)
