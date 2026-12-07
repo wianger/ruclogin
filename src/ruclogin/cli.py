@@ -68,10 +68,16 @@ def _offer_to_store_credentials(paths: LoginPaths) -> None:
     settings = load_settings(paths)
     if (settings.username and settings.password) or not _has_a_terminal():
         return
+    # A rejected password is forgotten, but the username it went with is kept.
+    missing, skip = (
+        ("密码", "学号直接回车保留原来的；密码直接回车跳过")
+        if settings.username
+        else ("学号和密码", "直接按回车可以跳过")
+    )
     console.print(
-        "[bold]还没有保存学号和密码。[/bold]保存后可以自动登录（包括识别验证码），"
+        f"[bold]还没有保存{missing}。[/bold]保存后可以自动登录（包括识别验证码），"
         "运行中登录过期也能自动重新登录。\n"
-        "[dim]直接按回车可以跳过，改为在浏览器里手动登录。[/dim]"
+        f"[dim]{skip}，改为在浏览器里手动登录。[/dim]"
     )
     _ask_for_credentials(paths)
 

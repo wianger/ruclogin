@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 from ruclogin import cli as cli_module
 from ruclogin.auth import CookieCheck, SessionState
 from ruclogin.cli import app
-from ruclogin.credentials import update_username_and_password
+from ruclogin.credentials import forget_password, update_username_and_password
 from ruclogin.paths import LoginPaths
 from ruclogin.settings import load_settings
 
@@ -168,6 +168,24 @@ def test_login_takes_no_for_an_answer(
 
     assert result.exit_code == 0
     assert called == []
+
+
+def test_a_forgotten_password_is_asked_for_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The username survives a rejected password, and Enter keeps it."""
+    paths = LoginPaths.create(tmp_path)
+    update_username_and_password("2021201212", "wrong", paths=paths)
+    forget_password("wrong", paths)
+    monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
+    monkeypatch.setattr(cli_module, "_login", _no_browser)
+
+    result = CliRunner().invoke(app, ["login", *_args(tmp_path)], input="\n\n")
+
+    assert result.exit_code == 0
+    assert "还没有保存密码" in result.output
+    assert "学号直接回车保留原来的" in result.output
+    assert not load_settings(paths).password
 
 
 def test_a_wrong_password_is_asked_for_again(
