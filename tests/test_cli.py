@@ -287,3 +287,23 @@ def test_doctor_prints_what_the_server_says_as_it_is(
 
     assert result.exit_code == 0
     assert "已登录：[b]某人[/x]" in result.output
+
+
+def test_an_unknown_domain_is_refused_before_anything_is_asked(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        app,
+        [
+            "login",
+            "--domain",
+            "foo",
+            "--browser",
+            "firefox",
+            "--config-dir",
+            str(tmp_path),
+        ],
+        input="2021201212\nhunter2\n",
+    )
+
+    assert result.exit_code == 2
+    assert "学号" not in result.output
+    assert not LoginPaths.create(tmp_path).config_file.exists()

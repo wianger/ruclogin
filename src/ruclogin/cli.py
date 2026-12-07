@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -23,6 +24,20 @@ from .credentials import (
 )
 from .paths import LoginPaths
 from .settings import Browser, load_settings, write_settings
+
+
+class Domain(StrEnum):
+    JW = "jw"
+    V = "v"
+
+
+# A choice, so a typo is refused before anything is saved or asked for.
+DomainOption = Annotated[
+    Domain,
+    typer.Option(
+        "--domain", case_sensitive=False, help="jw（教务系统）或 v（微人大）。"
+    ),
+]
 
 # Set these to store credentials without a terminal to type them at.
 USERNAME_VARIABLE = "RUCLOGIN_USERNAME"
@@ -99,9 +114,7 @@ def _ask_for_credentials(paths: LoginPaths) -> bool:
 
 @app.command()
 def login(
-    domain: Annotated[
-        str, typer.Option("--domain", help="jw（教务系统）或 v（微人大）。")
-    ] = "jw",
+    domain: DomainOption = Domain.JW,
     trace: Annotated[
         bool,
         typer.Option(
@@ -200,9 +213,7 @@ def paths(
 
 @app.command()
 def doctor(
-    domain: Annotated[
-        str, typer.Option("--domain", help="jw（教务系统）或 v（微人大）。")
-    ] = "jw",
+    domain: DomainOption = Domain.JW,
     config_dir: Annotated[
         Path | None,
         typer.Option("--config-dir", help="使用单独的状态目录。"),
