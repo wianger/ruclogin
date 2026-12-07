@@ -52,5 +52,7 @@ do not start it up.
 The recogniser is also the most fragile thing here. It will be wrong sometimes,
 and a change to the captcha breaks it silently — which is survivable only
 because the fallback is the browser that used to be the only path, and because
-a failure during a run now stops the run loudly rather than continuing in
-silence (#6).
+a failure during a run is now said aloud rather than passing in silence (#6):
+rucourse logs it, emails once, and tries again at the next Interlude. It stops
+only when no sign-in can succeed without a person: no saved password, a wrong
+one, or a locked account.

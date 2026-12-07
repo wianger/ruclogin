@@ -34,7 +34,7 @@ ruclogin logout         # 删除登录状态、浏览器数据、跟踪记录和
 
 `login` 先在后台自动登录：用 `ddddocr` 识别验证码，最多提交三次，密码错误时不会重试：保存的密码会被清除（以免之后每次登录都再交一次错密码、导致账号被锁），并请你重新输入学号和密码。页面提示账号被锁定或冻结时立即停止，不再提交，也不打开浏览器窗口，因为锁定期间的每次提交都可能延长锁定。自动登录不成功时会打开浏览器窗口，由你完成；登录成功后自动保存，浏览器自动关闭。几个工具同时登录时，只有一个去登录，其他的等它完成后直接使用它的登录状态。
 
-学号和密码保存在只有你能读的配置文件里。没有终端时，`ruclogin credentials` 从环境变量 `RUCLOGIN_USERNAME` 和 `RUCLOGIN_PASSWORD` 读取。
+学号和密码保存在只有你能读的配置文件里。`ruclogin credentials` 先读环境变量 `RUCLOGIN_USERNAME` 和 `RUCLOGIN_PASSWORD`，学号也可以用 `--username` 给出；缺哪个再在终端里问哪个，没有终端时两个都要给出。
 
 只使用 Playwright 自己下载的浏览器，版本和 Playwright 始终配套。默认是 Chromium；`--browser firefox` 或 `--browser webkit` 换成另外两种，选择会保存下来，之后的登录（包括 rucourse 的自动重新登录）都用它，不用每次再写；换之前先运行 `playwright install firefox`（或 `webkit`）。WebKit 在 Linux 上还需要 `playwright install-deps webkit` 装系统库。
 
