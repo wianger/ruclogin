@@ -44,7 +44,7 @@ how an account ends up locked, so unknown means stop.
 ## What it costs
 
 `ddddocr` pulls in `onnxruntime`: a machine-learning runtime, in a tool that
-replays an HTTP request. It is a required dependency because automatic sign-in
+only signs in. It is a required dependency because automatic sign-in
 is wanted everywhere rather than as an extra, so every install now pays for it.
 The import is deferred to first use, so commands that only read a saved session
 do not start it up.
