@@ -15,9 +15,6 @@ class Browser(StrEnum):
     WEBKIT = "webkit"
 
 
-BROWSERS = tuple(Browser)
-
-
 class LoginSettings(BaseModel):
     username: str = ""
     password: str = Field(default="", repr=False)
@@ -34,7 +31,7 @@ class LoginSettings(BaseModel):
         try:
             return Browser(str(value).lower().strip())
         except ValueError:
-            msg = "browser 只能是 " + "、".join(BROWSERS)
+            msg = "browser 只能是 " + "、".join(Browser)
             raise ValueError(msg) from None
 
 

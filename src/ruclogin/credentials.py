@@ -3,12 +3,11 @@ from .settings import load_settings, write_settings
 
 
 def update_username_and_password(
-    username: str = "", password: str = "", *, paths: LoginPaths
+    username: str, password: str, *, paths: LoginPaths
 ) -> None:
-    """Save either or both, in a config file only its owner can read."""
+    """Save both, in a config file only its owner can read."""
     settings = load_settings(paths)
-    settings.username = username or settings.username
-    settings.password = password or settings.password
+    settings.username, settings.password = username, password
     write_settings(settings, paths)
 
 

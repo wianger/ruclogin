@@ -12,7 +12,6 @@ from rich.table import Table
 from rich.text import Text
 
 from .auth import (
-    CookieCheck,
     LoginSession,
     SessionState,
     WrongPasswordError,
@@ -57,7 +56,6 @@ console = Console()
 app = typer.Typer(
     help="登录人大的系统，并保存登录状态给其他工具使用。",
     add_completion=False,
-    invoke_without_command=False,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
 
@@ -220,8 +218,9 @@ def doctor(
 ) -> None:
     """检查保存的登录状态是否还有效。"""
     paths = LoginPaths.create(config_dir)
-    session = LoginSession(paths=paths)
-    result = asyncio.run(_check(session, domain))
+    # Nothing saved is checked as nothing: expired, without going online.
+    cookies = asyncio.run(LoginSession(paths=paths).saved_session(domain)) or {}
+    result = asyncio.run(check_cookies_detailed(cookies, domain))
     if result.state is SessionState.UNREACHABLE:
         # "Sign in again" is the wrong advice when the check never got an
         # answer: the saved session was not given a chance to prove itself.
@@ -246,14 +245,6 @@ def logout_command(
     LoginSession(paths=paths).logout()
     clear_credentials(paths)
     console.print("已删除登录状态、跟踪记录和学号密码。")
-
-
-async def _check(session: LoginSession, domain: str) -> CookieCheck:
-    cookies = await session.saved_session(domain)
-    if not cookies:
-        # Nothing saved is not the server's verdict; there is nothing to check.
-        return CookieCheck(state=SessionState.EXPIRED)
-    return await check_cookies_detailed(cookies, domain)
 
 
 async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:

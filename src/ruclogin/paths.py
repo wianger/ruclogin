@@ -53,14 +53,6 @@ def write_atomically(path: Path, content: str | bytes) -> None:
         scratch.unlink(missing_ok=True)
 
 
-def normalize_domain(domain: str) -> str:
-    head = domain.split(".", maxsplit=1)[0].lower()
-    if head in {"jw", "v"}:
-        return head
-    msg = "domain 只能是 jw、jw.ruc.edu.cn、v 或 v.ruc.edu.cn"
-    raise ValueError(msg)
-
-
 @dataclass(frozen=True, slots=True)
 class LoginPaths:
     config_dir: Path
@@ -87,18 +79,18 @@ class LoginPaths:
         return self.config_dir / "config.toml"
 
     def cookie_cache_path(self, domain: str) -> Path:
-        return self.state_dir / f"{normalize_domain(domain)}_cookies.json"
+        return self.state_dir / f"{domain}_cookies.json"
 
     def storage_state_path(self, domain: str) -> Path:
-        return self.state_dir / f"{normalize_domain(domain)}_storage_state.json"
+        return self.state_dir / f"{domain}_storage_state.json"
 
     def browser_profile_dir(self, domain: str, browser: str) -> Path:
         """One per browser: a profile one engine wrote, another cannot read."""
-        return self.state_dir / f"{normalize_domain(domain)}_{browser}_profile"
+        return self.state_dir / f"{domain}_{browser}_profile"
 
     def lock_path(self, domain: str) -> Path:
         """Held by whichever tool is signing in."""
-        return self.state_dir / f"{normalize_domain(domain)}.lock"
+        return self.state_dir / f"{domain}.lock"
 
     def trace_path(self, prefix: str) -> Path:
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")

@@ -3,6 +3,7 @@ import stat
 import sys
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, nullcontext
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from typing import Any, Self, cast
@@ -20,6 +21,7 @@ from ruclogin.auth import (
     SessionState,
     WrongPasswordError,
     check_cookies_detailed,
+    gen_semester_codes,
     has_required_cookies,
     parse_set_cookie_headers,
     write_cookie_cache,
@@ -211,7 +213,7 @@ async def test_with_credentials_the_automatic_attempt_is_headless(
     session = _session_with_credentials(tmp_path)
     attempts = _record_attempts(monkeypatch, [{"SESSION": "s"}])
 
-    cookies = await session.interactive_login()
+    cookies = await session.interactive_login("jw")
 
     assert cookies == {"SESSION": "s"}
     assert attempts == [True]
@@ -225,7 +227,7 @@ async def test_a_window_opens_only_when_the_quiet_attempt_fails(
         monkeypatch, [TimeoutError("captcha unread"), {"SESSION": "s"}]
     )
 
-    await session.interactive_login()
+    await session.interactive_login("jw")
 
     # Headless and alone first; then a window, for a person.
     assert attempts == [True, False]
@@ -238,7 +240,7 @@ async def test_mid_run_there_is_no_window_to_fall_back_to(
     attempts = _record_attempts(monkeypatch, [TimeoutError("captcha unread")])
 
     with pytest.raises(TimeoutError):
-        await session.interactive_login(wait_for_human=False)
+        await session.interactive_login("jw", wait_for_human=False)
 
     assert attempts == [True]
 
@@ -252,7 +254,7 @@ async def test_without_credentials_the_window_opens_at_once(
     )
     attempts = _record_attempts(monkeypatch, [{"SESSION": "s"}])
 
-    await session.interactive_login()
+    await session.interactive_login("jw")
 
     assert attempts == [False]
 
@@ -356,7 +358,7 @@ async def test_a_browser_never_downloaded_says_how_to_get_it(
     session = LoginSession(paths=_with_credentials(tmp_path))
 
     with pytest.raises(RuntimeError, match="playwright install chromium"):
-        await session.interactive_login(wait_for_human=False)
+        await session.interactive_login("jw", wait_for_human=False)
 
 
 async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
@@ -374,7 +376,7 @@ async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
     session = LoginSession(paths=_with_credentials(tmp_path))
 
     with pytest.raises(RuntimeError, match="ERR_INTERNET_DISCONNECTED"):
-        await session.interactive_login(wait_for_human=False)
+        await session.interactive_login("jw", wait_for_human=False)
 
 
 @pytest.mark.parametrize(
@@ -418,7 +420,7 @@ async def test_an_automatic_sign_in_that_hangs_is_given_up(
     session = LoginSession(paths=_with_credentials(tmp_path))
 
     with pytest.raises(TimeoutError, match="没有登录成功"):
-        await session.interactive_login(wait_for_human=False)
+        await session.interactive_login("jw", wait_for_human=False)
 
 
 async def test_a_session_saved_while_checking_is_taken_not_signed_in_again(
@@ -464,7 +466,9 @@ async def test_a_lock_held_too_long_is_given_up_in_chinese(
     await other.acquire()
     try:
         with pytest.raises(TimeoutError, match="另一个工具登录超过"):
-            await LoginSession(paths=paths).interactive_login(wait_for_human=False)
+            await LoginSession(paths=paths).interactive_login(
+                "jw", wait_for_human=False
+            )
     finally:
         await other.release()
 
@@ -493,7 +497,7 @@ async def test_waiting_for_the_lock_and_signing_in_share_one_budget(
     started = loop.time()
     releaser = asyncio.create_task(release_later())
     with pytest.raises(TimeoutError, match="没有登录成功"):
-        await LoginSession(paths=paths).interactive_login(wait_for_human=False)
+        await LoginSession(paths=paths).interactive_login("jw", wait_for_human=False)
     await releaser
     assert loop.time() - started < 0.6
 
@@ -552,7 +556,7 @@ async def test_a_refused_sign_in_stops_at_once(
     session = _session_with_credentials(tmp_path)
     attempts = _record_attempts(monkeypatch, [refusal()])
     with pytest.raises(refusal, match=said):
-        await session.interactive_login()
+        await session.interactive_login("jw")
     assert len(attempts) == 1
 
 
@@ -566,12 +570,12 @@ async def test_a_rejected_saved_password_is_forgotten(
     _record_attempts(monkeypatch, [WrongPasswordError()])
 
     with pytest.raises(WrongPasswordError, match="保存的密码已清除"):
-        await session.interactive_login(wait_for_human=False)
+        await session.interactive_login("jw", wait_for_human=False)
 
     saved = load_settings(paths)
     assert (saved.username, saved.password) == ("2021201212", "")
     with pytest.raises(MissingCredentialsError):
-        await LoginSession(paths=paths).interactive_login(wait_for_human=False)
+        await LoginSession(paths=paths).interactive_login("jw", wait_for_human=False)
 
 
 async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
@@ -724,7 +728,7 @@ async def test_a_password_changed_after_the_session_began_is_the_one_sent(
     """rucourse keeps one session all night; a password saved meanwhile with
     `ruclogin credentials` must not lose to the one read at the start."""
     session = _session_with_credentials(tmp_path)
-    update_username_and_password(password="new", paths=session.paths)
+    update_username_and_password("u", "new", paths=session.paths)
     sent: list[str] = []
 
     async def sign_in_once(self: LoginSession, *_a: object, **_kw: object) -> Any:
@@ -732,6 +736,14 @@ async def test_a_password_changed_after_the_session_began_is_the_one_sent(
         return {"SESSION": "s", "token": "t"}
 
     monkeypatch.setattr(LoginSession, "_sign_in_once", sign_in_once)
-    await session.interactive_login(wait_for_human=False)
+    await session.interactive_login("jw", wait_for_human=False)
 
     assert sent == ["new"]
+
+
+def test_semester_codes_reach_the_coming_academic_year() -> None:
+    """Next year's courses are selected this summer, so its codes must be listed."""
+    year = datetime.now().year
+    codes = gen_semester_codes().split(",")
+    assert f"{year}-{year + 1}-1" in codes
+    assert f"{year - 1}-{year}-1" in codes

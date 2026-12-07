@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -31,9 +32,8 @@ from .captcha import (
     decode_image_source,
 )
 from .credentials import forget_password
-from .paths import LoginPaths, normalize_domain, write_atomically
-from .semesters import gen_semester_codes
-from .settings import BROWSERS, LoginSettings, load_settings
+from .paths import LoginPaths, write_atomically
+from .settings import Browser, LoginSettings, load_settings
 from .voice import ConsoleVoice, Voice
 
 LOGGER = logging.getLogger("ruclogin")
@@ -57,7 +57,7 @@ USER_AGENT = (
 
 
 def _login_url(domain: str) -> str:
-    return JW_LOGIN_URL if normalize_domain(domain) == "jw" else V_LOGIN_URL
+    return JW_LOGIN_URL if domain == "jw" else V_LOGIN_URL
 
 
 def _cookie_map(raw_cookies: Sequence[Mapping[str, Any]]) -> dict[str, str]:
@@ -123,7 +123,6 @@ def write_cookie_cache(paths: LoginPaths, domain: str, cookies: dict[str, str]) 
 
 
 def has_required_cookies(cookies: Mapping[str, str], domain: str) -> bool:
-    domain = normalize_domain(domain)
     if domain == "jw":
         return bool(cookies.get("SESSION") and cookies.get("token"))
     return any(cookies.get(key) for key in ["access_token", "session", "tiup_uid"])
@@ -395,16 +394,30 @@ class CookieCheck:
 JW_UNAUTHORISED = "security.httpstatu.401"
 
 
+def gen_semester_codes() -> str:
+    """Semester codes worth asking about, oldest first.
+
+    Reaches one year past the current one: courses for the coming year are
+    selected in the summer before it.
+    """
+    now_year = datetime.now().year
+    codes = [
+        f"{year - 1}-{year}-{semester}"
+        for year in range(now_year - 3, now_year + 2)
+        for semester in [1, 2, 4]
+    ]
+    return ",".join(codes)
+
+
 async def check_cookies_detailed(
     cookies: dict[str, str],
-    domain: str = "v",
+    domain: str,
 ) -> CookieCheck:
     """Whether the server still accepts a session.
 
     EXPIRED only when the server says so. Anything else that is not an answer --
     a timeout, a 502, a maintenance page -- is no verdict on the session.
     """
-    domain = normalize_domain(domain)
     if not has_required_cookies(cookies, domain):
         return CookieCheck(SessionState.EXPIRED)
     try:
@@ -486,7 +499,7 @@ class LoginSession:
 
     async def interactive_login(
         self,
-        domain: str = "jw",
+        domain: str,
         *,
         trace: bool = False,
         wait_for_human: bool = True,
@@ -504,7 +517,6 @@ class LoginSession:
         and is taken instead. Without it, only a session saved after this call
         began counts, which misses one saved while the caller was checking.
         """
-        domain = normalize_domain(domain)
         # Unattended, the wait for the lock and the sign-in share one budget:
         # callers plan around AUTOMATIC_SIGN_IN_SECONDS, not twice that.
         deadline = (
@@ -533,7 +545,6 @@ class LoginSession:
             return await self._sign_in(
                 domain,
                 trace=trace,
-                wait_for_human=wait_for_human,
                 deadline=deadline,
             )
         finally:
@@ -544,14 +555,14 @@ class LoginSession:
         domain: str,
         *,
         trace: bool,
-        wait_for_human: bool,
-        deadline: float | None = None,
+        deadline: float | None,
     ) -> dict[str, str]:
+        """*deadline*: set when nobody is there to finish a sign-in by hand."""
         # Read again: a session can outlive a night, and a password or browser
         # changed meanwhile must be the one used, not the one it started with.
         self.settings = load_settings(self.paths)
         username, password = self.settings.username, self.settings.password
-        if not wait_for_human and not (username and password):
+        if deadline is not None and not (username and password):
             raise MissingCredentialsError
         # Only one automatic attempt, since each has its own submission budget;
         # the window that follows is the person's.
@@ -581,7 +592,7 @@ class LoginSession:
             except AccountLockedError:
                 raise
             except (TimeoutError, RuntimeError) as exc:
-                if not wait_for_human:
+                if deadline is not None:
                     raise
                 self.voice.say(
                     f"[yellow]自动登录没有成功（{escape(str(exc))}）。[/yellow]"
@@ -734,12 +745,11 @@ class LoginSession:
         )
         write_cookie_cache(self.paths, domain, cookies)
 
-    async def saved_session(self, domain: str = "v") -> dict[str, str] | None:
+    async def saved_session(self, domain: str) -> dict[str, str] | None:
         """The session on disk, if there is a usable one. Never signs in.
 
         For read-only callers such as `doctor`.
         """
-        domain = normalize_domain(domain)
         for cookies in [
             load_cookie_cache(self.paths, domain),
             load_storage_cookies(self.paths, domain),
@@ -751,7 +761,7 @@ class LoginSession:
         return None
 
     async def ensure_session(
-        self, domain: str = "v", *, wait_for_human: bool = True
+        self, domain: str, *, wait_for_human: bool = True
     ) -> dict[str, str]:
         """A session the server accepts: the saved one, or a fresh sign-in.
 
@@ -779,7 +789,7 @@ class LoginSession:
             ]:
                 with suppress(FileNotFoundError):
                     path.unlink()
-            for browser in BROWSERS:
+            for browser in Browser:
                 profile_dir = self.paths.browser_profile_dir(domain, browser)
                 if profile_dir.exists():
                     shutil.rmtree(profile_dir)

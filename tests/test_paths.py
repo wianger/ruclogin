@@ -3,13 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from ruclogin.paths import LoginPaths, normalize_domain
+from ruclogin.paths import LoginPaths
 from ruclogin.settings import LoginSettings, load_settings, write_settings
-
-
-def test_normalize_domain() -> None:
-    assert normalize_domain("jw.ruc.edu.cn") == "jw"
-    assert normalize_domain("v") == "v"
 
 
 def test_a_save_cut_short_keeps_the_old_config(
