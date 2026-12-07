@@ -547,6 +547,9 @@ class LoginSession:
         wait_for_human: bool,
         deadline: float | None = None,
     ) -> dict[str, str]:
+        # Read again: a session can outlive a night, and a password or browser
+        # changed meanwhile must be the one used, not the one it started with.
+        self.settings = load_settings(self.paths)
         username, password = self.settings.username, self.settings.password
         if not wait_for_human and not (username and password):
             raise MissingCredentialsError

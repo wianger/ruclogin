@@ -24,6 +24,7 @@ from ruclogin.auth import (
     parse_set_cookie_headers,
     write_cookie_cache,
 )
+from ruclogin.credentials import update_username_and_password
 from ruclogin.paths import LoginPaths
 from ruclogin.settings import LoginSettings, load_settings, write_settings
 from ruclogin.voice import ConsoleVoice
@@ -715,3 +716,22 @@ async def test_a_wrong_password_is_submitted_once(
     with pytest.raises(WrongPasswordError):
         await _try_with(monkeypatch, form, code="a7Kq", alerts=["用户名或密码错误"] * 3)
     assert form.submitted == 1
+
+
+async def test_a_password_changed_after_the_session_began_is_the_one_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rucourse keeps one session all night; a password saved meanwhile with
+    `ruclogin credentials` must not lose to the one read at the start."""
+    session = _session_with_credentials(tmp_path)
+    update_username_and_password(password="new", paths=session.paths)
+    sent: list[str] = []
+
+    async def sign_in_once(self: LoginSession, *_a: object, **_kw: object) -> Any:
+        sent.append(self.settings.password)
+        return {"SESSION": "s", "token": "t"}
+
+    monkeypatch.setattr(LoginSession, "_sign_in_once", sign_in_once)
+    await session.interactive_login(wait_for_human=False)
+
+    assert sent == ["new"]
