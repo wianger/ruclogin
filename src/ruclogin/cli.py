@@ -284,7 +284,7 @@ def print_error(exc: BaseException) -> None:
 
 # Failures a user can act on: a bad config file, an unreachable server, a
 # browser that will not start. Not bugs.
-EXPECTED_FAILURES = (ValueError, RuntimeError, TimeoutError, OSError)
+EXPECTED_FAILURES = (ValueError, RuntimeError, OSError)
 
 
 def entry_point() -> None:

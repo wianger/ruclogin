@@ -85,7 +85,7 @@ def _load_json(path: Path) -> dict[str, Any]:
     try:
         with path.open("r", encoding="utf-8") as file:
             data = cast(object, json.load(file))
-    except ValueError, UnicodeDecodeError:
+    except ValueError:
         # Unreadable is as good as absent: signing in again writes a new one.
         LOGGER.warning("%s 已损坏，当作没有保存", path)
         return {}
@@ -95,21 +95,6 @@ def _load_json(path: Path) -> dict[str, Any]:
 def load_cookie_cache(paths: LoginPaths, domain: str) -> dict[str, str]:
     data = _load_json(paths.cookie_cache_path(domain))
     return {str(key): str(value) for key, value in data.items()}
-
-
-def load_storage_cookies(paths: LoginPaths, domain: str) -> dict[str, str]:
-    data = _load_json(paths.storage_state_path(domain))
-    cookies = cast(object, data.get("cookies", []))
-    if not isinstance(cookies, list):
-        return {}
-    cookie_items = cast(list[object], cookies)
-    return _cookie_map(
-        [
-            cast(Mapping[str, Any], cookie)
-            for cookie in cookie_items
-            if isinstance(cookie, dict)
-        ]
-    )
 
 
 def _write_private(path: Path, data: object) -> None:
@@ -430,7 +415,7 @@ async def check_cookies_detailed(
         if str(body.get("errorCode", "")).startswith(JW_UNAUTHORISED):
             return CookieCheck(SessionState.EXPIRED)
         return CookieCheck(SessionState.VALID, _describe(body, domain))
-    except httpx2.HTTPError, ValueError, AttributeError, LookupError:
+    except httpx2.HTTPError, ValueError, AttributeError:
         return CookieCheck(SessionState.UNREACHABLE)
 
 
@@ -750,15 +735,10 @@ class LoginSession:
 
         For read-only callers such as `doctor`.
         """
-        for cookies in [
-            load_cookie_cache(self.paths, domain),
-            load_storage_cookies(self.paths, domain),
-        ]:
-            # Only read: writing back here, without the lock, could put this
-            # session over a fresher one another tool has just saved.
-            if has_required_cookies(cookies, domain):
-                return cookies
-        return None
+        # Only read: writing back here, without the lock, could put this
+        # session over a fresher one another tool has just saved.
+        cookies = load_cookie_cache(self.paths, domain)
+        return cookies if has_required_cookies(cookies, domain) else None
 
     async def ensure_session(
         self, domain: str, *, wait_for_human: bool = True

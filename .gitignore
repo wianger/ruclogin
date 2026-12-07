@@ -7,10 +7,6 @@ __pycache__/
 # Tool caches
 .pytest_cache/
 .ruff_cache/
-.pyright/
-.coverage
-.coverage.*
-htmlcov/
 
 # Build artifacts
 build/

@@ -571,7 +571,6 @@ async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
     paths = LoginPaths.create(tmp_path)
     paths.ensure()
     paths.cookie_cache_path("jw").write_text('{"SESSION": "s', encoding="utf-8")
-    paths.storage_state_path("jw").write_text('{"cookies": [', encoding="utf-8")
     assert await LoginSession(paths=paths).saved_session("jw") is None
     write_cookie_cache(paths, "jw", {"SESSION": "s", "token": "t"})
     assert await LoginSession(paths=paths).saved_session("jw") is not None
