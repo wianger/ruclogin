@@ -10,22 +10,27 @@ from typing import Any, Self, cast
 
 import httpx2
 import pytest
+from filelock import AsyncFileLock
 from playwright.async_api import Error as PlaywrightError
 from rich.console import Console
 
+from ruclogin import auth
 from ruclogin.auth import (
+    MAX_SUBMISSIONS,
     AccountLockedError,
     CookieCheck,
     LoginSession,
     MissingCredentialsError,
     SessionState,
     WrongPasswordError,
+    _BrowserClosedError,
     check_cookies_detailed,
     gen_semester_codes,
     has_required_cookies,
     parse_set_cookie_headers,
     write_cookie_cache,
 )
+from ruclogin.captcha import CaptchaReader
 from ruclogin.credentials import update_username_and_password
 from ruclogin.paths import LoginPaths
 from ruclogin.settings import LoginSettings, load_settings, write_settings
@@ -182,10 +187,12 @@ def _with_credentials(tmp_path: Path) -> LoginPaths:
     return paths
 
 
+def _quiet(paths: LoginPaths) -> LoginSession:
+    return LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
+
+
 def _session_with_credentials(tmp_path: Path) -> LoginSession:
-    return LoginSession(
-        paths=_with_credentials(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
-    )
+    return _quiet(_with_credentials(tmp_path))
 
 
 def _record_attempts(
@@ -251,9 +258,7 @@ async def test_without_credentials_the_window_opens_at_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """There is nothing to submit, so a headless browser could only wait."""
-    session = LoginSession(
-        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
-    )
+    session = _quiet(LoginPaths.create(tmp_path))
     attempts = _record_attempts(monkeypatch, [{"SESSION": "s"}])
 
     await session.interactive_login("jw")
@@ -271,8 +276,6 @@ class _FakeContext:
         self.saved = 0
 
     async def cookies(self, _urls: list[str]) -> list[dict[str, str]]:
-        from playwright.async_api import Error as PlaywrightError
-
         self.polls += 1
         if self.closed:
             raise PlaywrightError("Target page, context or browser has been closed")
@@ -295,9 +298,7 @@ async def test_the_session_poll_saves_the_moment_the_cookies_appear(
         return None
 
     monkeypatch.setattr(asyncio, "sleep", no_sleep)
-    session = LoginSession(
-        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
-    )
+    session = _quiet(LoginPaths.create(tmp_path))
     context = _FakeContext(after=3)
 
     cookies = await session._await_session(
@@ -313,9 +314,7 @@ async def test_the_session_poll_saves_the_moment_the_cookies_appear(
 async def test_no_time_to_wait_still_looks_once(tmp_path: Path) -> None:
     """After an attempt that submitted nothing there is nothing to settle, but
     a profile signed in already still counts."""
-    session = LoginSession(
-        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
-    )
+    session = _quiet(LoginPaths.create(tmp_path))
 
     signed_in = _FakeContext(after=1)
     cookies = await session._await_session(
@@ -330,11 +329,8 @@ async def test_no_time_to_wait_still_looks_once(tmp_path: Path) -> None:
 
 
 async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> None:
-    from ruclogin.auth import _BrowserClosedError
 
-    session = LoginSession(
-        paths=LoginPaths.create(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
-    )
+    session = _quiet(LoginPaths.create(tmp_path))
 
     with pytest.raises(_BrowserClosedError):
         await session._await_session(
@@ -445,7 +441,6 @@ async def test_a_session_saved_while_checking_is_taken_not_signed_in_again(
 async def test_a_lock_held_too_long_is_given_up_in_chinese(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from filelock import AsyncFileLock
 
     monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.05)
     paths = _with_credentials(tmp_path)
@@ -465,7 +460,6 @@ async def test_waiting_for_the_lock_and_signing_in_share_one_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Callers plan around AUTOMATIC_SIGN_IN_SECONDS, not twice that."""
-    from filelock import AsyncFileLock
 
     async def hang(*_args: object, **_kwargs: object) -> None:
         await asyncio.sleep(3600)
@@ -554,7 +548,7 @@ async def test_a_rejected_saved_password_is_forgotten(
     """Kept, it would be sent again by every later sign-in, toward a lockout."""
     paths = LoginPaths.create(tmp_path)
     write_settings(LoginSettings(username="2021201212", password="old"), paths)
-    session = LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
+    session = _quiet(paths)
     _record_attempts(monkeypatch, [WrongPasswordError()])
 
     with pytest.raises(WrongPasswordError, match="保存的密码已清除"):
@@ -616,8 +610,6 @@ async def _try_with(
 ) -> Any:
     """Run the automatic attempt against *form*; *alerts* is the page's
     reply to each submission in turn."""
-    from ruclogin import auth
-    from ruclogin.captcha import CaptchaReader
 
     async def read_a_code(*_args: object) -> str | None:
         return code
@@ -651,7 +643,6 @@ async def test_a_wrong_captcha_is_submitted_at_most_three_times(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Only submissions count against an account, so they are capped."""
-    from ruclogin.auth import MAX_SUBMISSIONS
 
     form = _FakeForm()
     reason = await _try_with(

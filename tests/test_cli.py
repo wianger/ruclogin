@@ -84,9 +84,7 @@ def test_credentials_says_why_it_cannot_ask_without_a_terminal(
     monkeypatch.delenv("RUCLOGIN_USERNAME", raising=False)
     monkeypatch.delenv("RUCLOGIN_PASSWORD", raising=False)
 
-    result = CliRunner().invoke(
-        app, ["credentials", "--config-dir", str(tmp_path)], input=""
-    )
+    result = CliRunner().invoke(app, ["credentials", *_args(tmp_path)], input="")
 
     assert result.exit_code == 1
     assert "没有终端" in result.output
@@ -106,7 +104,7 @@ def test_credentials_can_be_set_from_the_environment(
 
     monkeypatch.setattr(cli_module, "update_username_and_password", remember)
 
-    result = CliRunner().invoke(app, ["credentials", "--config-dir", str(tmp_path)])
+    result = CliRunner().invoke(app, ["credentials", *_args(tmp_path)])
 
     assert result.exit_code == 0
     assert stored == {"username": "2021201212", "password": "hunter2"}
@@ -140,7 +138,7 @@ def test_login_asks_for_credentials_when_there_are_none(
 
     result = CliRunner().invoke(
         app,
-        ["login", "--config-dir", str(tmp_path)],
+        ["login", *_args(tmp_path)],
         input="2021201212\nhunter2\n",
     )
 
@@ -162,9 +160,7 @@ def test_login_takes_no_for_an_answer(
     monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
     monkeypatch.setattr(cli_module, "_login", _no_browser)
 
-    result = CliRunner().invoke(
-        app, ["login", "--config-dir", str(tmp_path)], input="\n"
-    )
+    result = CliRunner().invoke(app, ["login", *_args(tmp_path)], input="\n")
 
     assert result.exit_code == 0
     assert called == []
@@ -255,9 +251,7 @@ def test_an_error_is_printed_as_it_is(
         encoding="utf-8",
     )
     monkeypatch.setattr(cli_module.console, "width", 300)
-    monkeypatch.setattr(
-        "sys.argv", ["ruclogin", "paths", "--config-dir", str(tmp_path)]
-    )
+    monkeypatch.setattr("sys.argv", ["ruclogin", "paths", *_args(tmp_path)])
 
     with pytest.raises(SystemExit):
         cli_module.entry_point()

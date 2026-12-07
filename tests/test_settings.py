@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from ruclogin.paths import LoginPaths
-from ruclogin.settings import LoginSettings, load_settings
+from ruclogin.settings import LoginSettings, load_settings, write_settings
 
 
 def test_only_browsers_playwright_downloads_are_accepted() -> None:
@@ -26,7 +26,6 @@ def test_an_unknown_login_key_is_an_error(tmp_path: Path) -> None:
 def test_only_what_differs_from_the_defaults_is_saved(tmp_path: Path) -> None:
     """A default written down outlives a change to it, and a removed setting
     left in the file is an error."""
-    from ruclogin.settings import write_settings
 
     paths = LoginPaths.create(tmp_path)
     write_settings(LoginSettings(username="2020", password="secret"), paths)
