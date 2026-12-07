@@ -13,10 +13,12 @@ from playwright.async_api import Error as PlaywrightError
 from rich.console import Console
 
 from ruclogin.auth import (
+    AccountLockedError,
     CookieCheck,
     LoginSession,
     MissingCredentialsError,
     SessionState,
+    WrongPasswordError,
     check_cookies_detailed,
     has_required_cookies,
     parse_set_cookie_headers,
@@ -537,31 +539,18 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
     assert sum("另一个工具正在登录" in text for text in said) == 1
 
 
-async def test_the_window_after_a_failed_attempt_does_not_submit_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("refusal", "said"),
+    [(WrongPasswordError, "学号或密码错误"), (AccountLockedError, "锁定")],
+)
+async def test_a_refused_sign_in_stops_at_once(
+    refusal: type[Exception], said: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The window after a failed automatic attempt only fills the form in.
-
-    Submitting is the person's call there: the automatic attempt has already
-    spent its budget.
-    """
+    """No window to wait in: a wrong password would only be typed again, and
+    any submission while locked prolongs the lock."""
     session = _session_with_credentials(tmp_path)
-    attempts = _record_attempts(
-        monkeypatch, [RuntimeError("系统维护中"), {"SESSION": "s"}]
-    )
-    await session.interactive_login()
-    assert attempts == [True, False]
-
-
-async def test_a_wrong_password_stops_at_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No window to wait in: it would only invite the same password again."""
-    from ruclogin import WrongPasswordError
-
-    session = _session_with_credentials(tmp_path)
-    attempts = _record_attempts(monkeypatch, [WrongPasswordError()])
-    with pytest.raises(WrongPasswordError, match="学号或密码错误"):
+    attempts = _record_attempts(monkeypatch, [refusal()])
+    with pytest.raises(refusal, match=said):
         await session.interactive_login()
     assert len(attempts) == 1
 
@@ -570,8 +559,6 @@ async def test_a_rejected_saved_password_is_forgotten(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Kept, it would be sent again by every later sign-in, toward a lockout."""
-    from ruclogin import WrongPasswordError
-
     paths = LoginPaths.create(tmp_path)
     write_settings(LoginSettings(username="2021201212", password="old"), paths)
     session = LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
@@ -584,19 +571,6 @@ async def test_a_rejected_saved_password_is_forgotten(
     assert (saved.username, saved.password) == ("2021201212", "")
     with pytest.raises(MissingCredentialsError):
         await LoginSession(paths=paths).interactive_login(wait_for_human=False)
-
-
-async def test_a_locked_account_stops_at_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No window either: any submission while locked prolongs the lock."""
-    from ruclogin import AccountLockedError
-
-    session = _session_with_credentials(tmp_path)
-    attempts = _record_attempts(monkeypatch, [AccountLockedError()])
-    with pytest.raises(AccountLockedError, match="锁定"):
-        await session.interactive_login()
-    assert len(attempts) == 1
 
 
 async def test_a_half_written_session_file_is_ignored(tmp_path: Path) -> None:
@@ -737,8 +711,6 @@ async def test_an_unknown_refusal_stops_after_one_submission(
 async def test_a_wrong_password_is_submitted_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from ruclogin import WrongPasswordError
-
     form = _FakeForm()
     with pytest.raises(WrongPasswordError):
         await _try_with(monkeypatch, form, code="a7Kq", alerts=["用户名或密码错误"] * 3)

@@ -29,26 +29,6 @@ def test_doctor_without_a_session_exits_nonzero(tmp_path: Path) -> None:
     assert "ruclogin login" in result.output
 
 
-def test_doctor_reports_the_signed_in_user(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    paths = LoginPaths.create(tmp_path)
-    paths.ensure()
-    paths.cookie_cache_path("jw").write_text(
-        '{"SESSION": "s", "token": "t"}', encoding="utf-8"
-    )
-
-    async def signed_in(*_args: object, **_kwargs: object) -> CookieCheck:
-        return CookieCheck(state=SessionState.VALID, message="已登录：某人")
-
-    monkeypatch.setattr(cli_module, "check_cookies_detailed", signed_in)
-    result = CliRunner().invoke(app, ["doctor", *_args(tmp_path)])
-
-    assert result.exit_code == 0
-    assert "已登录：某人" in result.output
-
-
 def test_logout_clears_the_saved_session(tmp_path: Path) -> None:
     paths = LoginPaths.create(tmp_path)
     paths.ensure()

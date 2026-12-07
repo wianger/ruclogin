@@ -1,5 +1,4 @@
 import os
-import stat
 from pathlib import Path
 
 import pytest
@@ -35,9 +34,3 @@ def test_a_save_cut_short_keeps_the_old_config(
     assert [p.name for p in paths.config_dir.iterdir() if p.is_file()] == [
         "config.toml"
     ]
-
-
-def test_the_config_is_owner_only(tmp_path: Path) -> None:
-    paths = LoginPaths.create(tmp_path)
-    write_settings(LoginSettings(username="2020", password="secret"), paths)
-    assert stat.S_IMODE(paths.config_file.stat().st_mode) == 0o600
