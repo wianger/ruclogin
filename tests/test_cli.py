@@ -240,7 +240,7 @@ def test_an_empty_answer_after_a_wrong_password_stops(
 
     assert result.exit_code == 1
     assert len(tries) == 1
-    assert "没有输入新密码" in result.output
+    assert "没有输入新密码" in str(result.exception)
 
 
 def test_an_error_is_printed_as_it_is(

@@ -62,25 +62,6 @@ app = typer.Typer(
 )
 
 
-def _show_paths(paths: LoginPaths) -> None:
-    browser = load_settings(paths).browser
-    table = Table("项目", "路径")
-    for name, path in [
-        ("配置", paths.config_file),
-        ("状态", paths.state_dir),
-        ("日志", paths.log_dir),
-        ("jw cookies", paths.cookie_cache_path("jw")),
-        ("jw storage_state", paths.storage_state_path("jw")),
-        ("jw profile", paths.browser_profile_dir("jw", browser)),
-        ("v cookies", paths.cookie_cache_path("v")),
-        ("v storage_state", paths.storage_state_path("v")),
-        ("v profile", paths.browser_profile_dir("v", browser)),
-    ]:
-        # Text, not a string: a cell's string is read as markup.
-        table.add_row(name, Text(str(path)))
-    console.print(table)
-
-
 def _offer_to_store_credentials(paths: LoginPaths) -> None:
     """Ask for credentials once, if there are none and someone is there to ask.
 
@@ -154,9 +135,9 @@ def sign_in(
 ) -> None:
     """Everything `ruclogin login` does, for another CLI (`rucourse`) to reuse."""
     if browser:
-        settings = load_settings(paths, {"browser": browser.value})
+        settings = load_settings(paths)
+        settings.browser = browser
         write_settings(settings, paths)
-    paths.ensure()
     _offer_to_store_credentials(paths)
     asyncio.run(_login(paths, domain=domain, trace=trace))
 
@@ -177,7 +158,6 @@ def credentials(
     保存在只有你能读的配置文件里。
     """
     paths = LoginPaths.create(config_dir)
-    paths.ensure()
     name = username or os.environ.get(USERNAME_VARIABLE, "")
     password = os.environ.get(PASSWORD_VARIABLE, "")
     if not (name and password) and not _has_a_terminal():
@@ -208,7 +188,23 @@ def paths(
     ] = None,
 ) -> None:
     """显示登录状态和配置文件的位置。"""
-    _show_paths(LoginPaths.create(config_dir))
+    login_paths = LoginPaths.create(config_dir)
+    browser = load_settings(login_paths).browser
+    table = Table("项目", "路径")
+    for name, path in [
+        ("配置", login_paths.config_file),
+        ("状态", login_paths.state_dir),
+        ("日志", login_paths.log_dir),
+        ("jw cookies", login_paths.cookie_cache_path("jw")),
+        ("jw storage_state", login_paths.storage_state_path("jw")),
+        ("jw profile", login_paths.browser_profile_dir("jw", browser)),
+        ("v cookies", login_paths.cookie_cache_path("v")),
+        ("v storage_state", login_paths.storage_state_path("v")),
+        ("v profile", login_paths.browser_profile_dir("v", browser)),
+    ]:
+        # Text, not a string: a cell's string is read as markup.
+        table.add_row(name, Text(str(path)))
+    console.print(table)
 
 
 @app.command()
@@ -243,10 +239,7 @@ def logout_command(
     ] = None,
 ) -> None:
     """删除保存的登录状态、浏览器数据、跟踪记录和学号密码。"""
-    _logout(LoginPaths.create(config_dir))
-
-
-def _logout(paths: LoginPaths) -> None:
+    paths = LoginPaths.create(config_dir)
     LoginSession(paths=paths).logout()
     clear_credentials(paths)
     console.print("已删除登录状态、跟踪记录和学号密码。")
@@ -261,29 +254,22 @@ async def _check(session: LoginSession, domain: str) -> CookieCheck:
 
 
 async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
-    settings = load_settings(paths)
-    session = LoginSession(paths=paths, settings=settings)
     try:
-        try:
-            cookies = await session.interactive_login(domain=domain, trace=trace)
-        except WrongPasswordError:
-            # Typed at a prompt, so the new password stays out of shell history.
-            if not _has_a_terminal():
-                raise
-            console.print("[red]学号或密码错误，[/red]请重新输入。")
-            if not _ask_for_credentials(paths):
-                # Sending the rejected password again only brings a lockout
-                # closer.
-                msg = "没有输入新密码，已停止登录。"
-                raise RuntimeError(msg) from None
-            cookies = await LoginSession(paths=paths).interactive_login(
-                domain=domain, trace=trace
-            )
-    except RuntimeError as exc:
-        print_error(exc)
-        # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
-        # escapes with a traceback.
-        raise SystemExit(1) from None
+        cookies = await LoginSession(paths=paths).interactive_login(
+            domain=domain, trace=trace
+        )
+    except WrongPasswordError:
+        # Typed at a prompt, so the new password stays out of shell history.
+        if not _has_a_terminal():
+            raise
+        console.print("[red]学号或密码错误，[/red]请重新输入。")
+        if not _ask_for_credentials(paths):
+            # Sending the rejected password again only brings a lockout closer.
+            msg = "没有输入新密码，已停止登录。"
+            raise RuntimeError(msg) from None
+        cookies = await LoginSession(paths=paths).interactive_login(
+            domain=domain, trace=trace
+        )
     check = await check_cookies_detailed(cookies, domain)
     message = check.message
     console.print(

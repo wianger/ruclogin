@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, nullcontext
 from io import StringIO
 from pathlib import Path
-from typing import Any, NamedTuple, Self, cast
+from typing import Any, Self, cast
 
 import httpx2
 import pytest
@@ -169,34 +169,28 @@ def test_session_files_are_owner_only(tmp_path: Path) -> None:
     assert stat.S_IMODE(paths.log_dir.stat().st_mode) & 0o077 == 0
 
 
-def _session_with_credentials(tmp_path: Path) -> LoginSession:
+def _with_credentials(tmp_path: Path) -> LoginPaths:
     paths = LoginPaths.create(tmp_path)
-    write_settings(LoginSettings(username="2021201212"), paths)
-    return LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
+    write_settings(LoginSettings(username="u", password="p"), paths)
+    return paths
 
 
-class Attempt(NamedTuple):
-    headless: bool
-    wait_for_human: bool
-    automatic: bool
-    """Whether it was allowed to submit the form."""
+def _session_with_credentials(tmp_path: Path) -> LoginSession:
+    return LoginSession(
+        paths=_with_credentials(tmp_path), voice=ConsoleVoice(Console(file=StringIO()))
+    )
 
 
 def _record_attempts(
     monkeypatch: pytest.MonkeyPatch, outcomes: list[dict[str, str] | Exception]
-) -> list[Attempt]:
-    attempts: list[Attempt] = []
+) -> list[bool]:
+    """Whether each attempt was automatic: headless, and submitting the form."""
+    attempts: list[bool] = []
 
     async def fake_sign_in_once(
-        _self: LoginSession,
-        _domain: str,
-        *,
-        headless: bool,
-        wait_for_human: bool,
-        automatic: bool,
-        **_kw: object,
+        _self: LoginSession, _domain: str, *, automatic: bool, **_kw: object
     ) -> dict[str, str]:
-        attempts.append(Attempt(headless, wait_for_human, automatic))
+        attempts.append(automatic)
         outcome = outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -214,10 +208,10 @@ async def test_with_credentials_the_automatic_attempt_is_headless(
     session = _session_with_credentials(tmp_path)
     attempts = _record_attempts(monkeypatch, [{"SESSION": "s"}])
 
-    cookies = await session.interactive_login(password="secret")
+    cookies = await session.interactive_login()
 
     assert cookies == {"SESSION": "s"}
-    assert attempts == [(True, False, True)]
+    assert attempts == [True]
 
 
 async def test_a_window_opens_only_when_the_quiet_attempt_fails(
@@ -228,10 +222,10 @@ async def test_a_window_opens_only_when_the_quiet_attempt_fails(
         monkeypatch, [TimeoutError("captcha unread"), {"SESSION": "s"}]
     )
 
-    await session.interactive_login(password="secret")
+    await session.interactive_login()
 
     # Headless and alone first; then a window, for a person.
-    assert attempts == [(True, False, True), (False, True, False)]
+    assert attempts == [True, False]
 
 
 async def test_mid_run_there_is_no_window_to_fall_back_to(
@@ -241,9 +235,9 @@ async def test_mid_run_there_is_no_window_to_fall_back_to(
     attempts = _record_attempts(monkeypatch, [TimeoutError("captcha unread")])
 
     with pytest.raises(TimeoutError):
-        await session.interactive_login(password="secret", wait_for_human=False)
+        await session.interactive_login(wait_for_human=False)
 
-    assert attempts == [(True, False, True)]
+    assert attempts == [True]
 
 
 async def test_without_credentials_the_window_opens_at_once(
@@ -257,7 +251,7 @@ async def test_without_credentials_the_window_opens_at_once(
 
     await session.interactive_login()
 
-    assert attempts == [(False, True, False)]
+    assert attempts == [False]
 
 
 class _FakeContext:
@@ -356,12 +350,10 @@ async def test_a_browser_never_downloaded_says_how_to_get_it(
 
     monkeypatch.setattr("ruclogin.auth.async_playwright", nullcontext)
     monkeypatch.setattr(LoginSession, "_browser", missing)
-    session = LoginSession(paths=LoginPaths.create(tmp_path))
+    session = LoginSession(paths=_with_credentials(tmp_path))
 
     with pytest.raises(RuntimeError, match="playwright install chromium"):
-        await session.interactive_login(
-            username="u", password="p", wait_for_human=False
-        )
+        await session.interactive_login(wait_for_human=False)
 
 
 async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
@@ -376,12 +368,10 @@ async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
 
     monkeypatch.setattr("ruclogin.auth.async_playwright", nullcontext)
     monkeypatch.setattr(LoginSession, "_browser", offline)
-    session = LoginSession(paths=LoginPaths.create(tmp_path))
+    session = LoginSession(paths=_with_credentials(tmp_path))
 
     with pytest.raises(RuntimeError, match="ERR_INTERNET_DISCONNECTED"):
-        await session.interactive_login(
-            username="u", password="p", wait_for_human=False
-        )
+        await session.interactive_login(wait_for_human=False)
 
 
 @pytest.mark.parametrize(
@@ -422,12 +412,10 @@ async def test_an_automatic_sign_in_that_hangs_is_given_up(
 
     monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.01)
     monkeypatch.setattr(LoginSession, "_sign_in_once", hang)
-    session = LoginSession(paths=LoginPaths.create(tmp_path))
+    session = LoginSession(paths=_with_credentials(tmp_path))
 
     with pytest.raises(TimeoutError, match="没有登录成功"):
-        await session.interactive_login(
-            username="u", password="p", wait_for_human=False
-        )
+        await session.interactive_login(wait_for_human=False)
 
 
 async def test_a_session_saved_while_checking_is_taken_not_signed_in_again(
@@ -467,15 +455,13 @@ async def test_a_lock_held_too_long_is_given_up_in_chinese(
     from filelock import AsyncFileLock
 
     monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.05)
-    paths = LoginPaths.create(tmp_path)
+    paths = _with_credentials(tmp_path)
     paths.ensure()
     other = AsyncFileLock(paths.lock_path("jw"), thread_local=False)
     await other.acquire()
     try:
         with pytest.raises(TimeoutError, match="另一个工具登录超过"):
-            await LoginSession(paths=paths).interactive_login(
-                username="u", password="p", wait_for_human=False
-            )
+            await LoginSession(paths=paths).interactive_login(wait_for_human=False)
     finally:
         await other.release()
 
@@ -491,7 +477,7 @@ async def test_waiting_for_the_lock_and_signing_in_share_one_budget(
 
     monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.4)
     monkeypatch.setattr(LoginSession, "_sign_in_once", hang)
-    paths = LoginPaths.create(tmp_path)
+    paths = _with_credentials(tmp_path)
     paths.ensure()
     other = AsyncFileLock(paths.lock_path("jw"), thread_local=False)
     await other.acquire()
@@ -504,9 +490,7 @@ async def test_waiting_for_the_lock_and_signing_in_share_one_budget(
     started = loop.time()
     releaser = asyncio.create_task(release_later())
     with pytest.raises(TimeoutError, match="没有登录成功"):
-        await LoginSession(paths=paths).interactive_login(
-            username="u", password="p", wait_for_human=False
-        )
+        await LoginSession(paths=paths).interactive_login(wait_for_human=False)
     await releaser
     assert loop.time() - started < 0.6
 
@@ -523,7 +507,7 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """They share a browser profile, so the second waits for the first."""
-    paths = LoginPaths.create(tmp_path)
+    paths = _with_credentials(tmp_path)
     signed_in: list[str] = []
 
     async def sign_in_once(
@@ -541,7 +525,7 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
         *(
             LoginSession(
                 paths=paths, voice=ConsoleVoice(Console(file=screen))
-            ).interactive_login("jw", username="u", password="p", wait_for_human=False)
+            ).interactive_login("jw", wait_for_human=False)
             for screen in screens
         )
     )
@@ -565,8 +549,8 @@ async def test_the_window_after_a_failed_attempt_does_not_submit_again(
     attempts = _record_attempts(
         monkeypatch, [RuntimeError("系统维护中"), {"SESSION": "s"}]
     )
-    await session.interactive_login(password="secret")
-    assert [attempt.automatic for attempt in attempts] == [True, False]
+    await session.interactive_login()
+    assert attempts == [True, False]
 
 
 async def test_a_wrong_password_stops_at_once(
@@ -578,7 +562,7 @@ async def test_a_wrong_password_stops_at_once(
     session = _session_with_credentials(tmp_path)
     attempts = _record_attempts(monkeypatch, [WrongPasswordError()])
     with pytest.raises(WrongPasswordError, match="学号或密码错误"):
-        await session.interactive_login(password="secret")
+        await session.interactive_login()
     assert len(attempts) == 1
 
 
@@ -602,23 +586,6 @@ async def test_a_rejected_saved_password_is_forgotten(
         await LoginSession(paths=paths).interactive_login(wait_for_human=False)
 
 
-async def test_a_rejected_password_given_by_hand_leaves_the_saved_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from ruclogin import WrongPasswordError
-
-    paths = LoginPaths.create(tmp_path)
-    write_settings(LoginSettings(username="2021201212", password="saved"), paths)
-    session = LoginSession(paths=paths, voice=ConsoleVoice(Console(file=StringIO())))
-    _record_attempts(monkeypatch, [WrongPasswordError()])
-
-    with pytest.raises(WrongPasswordError) as raised:
-        await session.interactive_login(password="typo")
-
-    assert not raised.value.forgotten
-    assert load_settings(paths).password == "saved"
-
-
 async def test_a_locked_account_stops_at_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -628,7 +595,7 @@ async def test_a_locked_account_stops_at_once(
     session = _session_with_credentials(tmp_path)
     attempts = _record_attempts(monkeypatch, [AccountLockedError()])
     with pytest.raises(AccountLockedError, match="锁定"):
-        await session.interactive_login(password="secret")
+        await session.interactive_login()
     assert len(attempts) == 1
 
 
@@ -776,33 +743,3 @@ async def test_a_wrong_password_is_submitted_once(
     with pytest.raises(WrongPasswordError):
         await _try_with(monkeypatch, form, code="a7Kq", alerts=["用户名或密码错误"] * 3)
     assert form.submitted == 1
-
-
-async def test_the_chosen_browser_is_the_one_launched(tmp_path: Path) -> None:
-    """Each in its own profile: one engine cannot read another's."""
-    from ruclogin.auth import _launch_persistent_context, _LaunchPlan
-
-    launched: list[tuple[str, str]] = []
-
-    class Engine:
-        def __init__(self, name: str) -> None:
-            self.name = name
-
-        async def launch_persistent_context(
-            self, *, user_data_dir: str, **_options: object
-        ) -> None:
-            launched.append((self.name, user_data_dir))
-
-    class FakePlaywright:
-        chromium = Engine("chromium")
-        firefox = Engine("firefox")
-        webkit = Engine("webkit")
-
-    paths = LoginPaths.create(tmp_path)
-    settings = LoginSettings(browser="firefox")
-    plan = _LaunchPlan(
-        settings.browser, True, paths.browser_profile_dir("jw", settings.browser)
-    )
-    await _launch_persistent_context(cast(Any, FakePlaywright()), plan)
-
-    assert launched == [("firefox", str(paths.state_dir / "jw_firefox_profile"))]

@@ -1,5 +1,4 @@
 from enum import StrEnum
-from typing import Any
 
 import tomli_w
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -39,18 +38,13 @@ class LoginSettings(BaseModel):
             raise ValueError(msg) from None
 
 
-def load_settings(
-    paths: LoginPaths | None = None,
-    overrides: dict[str, Any] | None = None,
-) -> LoginSettings:
-    paths = paths or LoginPaths.create()
+def load_settings(paths: LoginPaths) -> LoginSettings:
     paths.ensure()
     data = read_table(paths.config_file, "login")
-    return build(LoginSettings, data, overrides, paths.config_file)
+    return build(LoginSettings, data, paths.config_file)
 
 
-def write_settings(settings: LoginSettings, paths: LoginPaths | None = None) -> None:
-    paths = paths or LoginPaths.create()
+def write_settings(settings: LoginSettings, paths: LoginPaths) -> None:
     paths.ensure()
     # Only what differs from the defaults: a default written down would
     # outlive a change to it, and a removed setting would be left behind.

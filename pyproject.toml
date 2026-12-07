@@ -82,16 +82,10 @@ select = [
     "W",
 ]
 ignore = [
-    "ASYNC109",
-    "N801",
     "PLC0415",
-    "PLR0912",
-    "PLR0915",
     "PLR0913",
-    "PLR0917",
     "PLR2004",
     "RUF001",
-    "RUF002",
     "RUF003",
 ]
 

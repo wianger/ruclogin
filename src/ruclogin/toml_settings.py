@@ -9,15 +9,11 @@ from pydantic import BaseModel, ValidationError
 
 
 def read_table(path: Path, table: str) -> dict[str, Any]:
-    """The named table of a TOML file, or its top level when there is none."""
+    """The named table of a TOML file; empty when there is none."""
     if not path.exists():
         return {}
     with path.open("rb") as file:
-        data = cast(object, tomllib.load(file))
-    if not isinstance(data, dict):
-        return {}
-    data_map = cast(Mapping[str, Any], data)
-    section = data_map.get(table, data_map)
+        section = tomllib.load(file).get(table, {})
     if not isinstance(section, dict):
         return {}
     return dict(cast(Mapping[str, Any], section))
@@ -26,12 +22,9 @@ def read_table(path: Path, table: str) -> dict[str, Any]:
 def build[SettingsT: BaseModel](
     model: type[SettingsT],
     data: dict[str, Any],
-    overrides: Mapping[str, Any] | None,
     config_file: Path,
 ) -> SettingsT:
-    """The model from the file's data and overrides; errors name the key and file."""
-    if overrides:
-        data.update({k: v for k, v in overrides.items() if v is not None})
+    """The model from the file's data; errors name the key and file."""
     try:
         return model(**data)
     except ValidationError as exc:

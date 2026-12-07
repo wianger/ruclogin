@@ -311,15 +311,6 @@ async def _capture_response_cookies(
     captured_cookies.update(parse_set_cookie_headers(headers))
 
 
-async def _launch_persistent_context(
-    playwright: Playwright, launch: _LaunchPlan
-) -> BrowserContext:
-    engine: BrowserType = getattr(playwright, launch.browser)
-    return await engine.launch_persistent_context(
-        user_data_dir=str(launch.profile_dir), headless=launch.headless
-    )
-
-
 # Playwright's words when the browser it was installed for has not been
 # downloaded yet.
 _BROWSER_MISSING = "Executable doesn't exist"
@@ -341,15 +332,6 @@ def missing_browser_hint(error: PlaywrightError, browser: str) -> str | None:
 
 class _BrowserClosedError(Exception):
     """The window went away under the poll."""
-
-
-@dataclass(frozen=True, slots=True)
-class _LaunchPlan:
-    """How to launch the browser: which one, window or not, and whose profile."""
-
-    browser: str
-    headless: bool
-    profile_dir: Path
 
 
 def _capture_cookies(context: BrowserContext) -> dict[str, str]:
@@ -416,8 +398,6 @@ JW_UNAUTHORISED = "security.httpstatu.401"
 async def check_cookies_detailed(
     cookies: dict[str, str],
     domain: str = "v",
-    *,
-    timeout: float = CHECK_TIMEOUT_SECONDS,
 ) -> CookieCheck:
     """Whether the server still accepts a session.
 
@@ -428,7 +408,7 @@ async def check_cookies_detailed(
     if not has_required_cookies(cookies, domain):
         return CookieCheck(SessionState.EXPIRED)
     try:
-        response = await _ask_who_this_is(cookies, domain, timeout=timeout)
+        response = await _ask_who_this_is(cookies, domain)
         # The portal sends a stranger to its sign-on page.
         if response.status_code in {401, 403} or response.is_redirect:
             return CookieCheck(SessionState.EXPIRED)
@@ -441,13 +421,11 @@ async def check_cookies_detailed(
         return CookieCheck(SessionState.UNREACHABLE)
 
 
-async def _ask_who_this_is(
-    cookies: dict[str, str], domain: str, *, timeout: float
-) -> httpx2.Response:
+async def _ask_who_this_is(cookies: dict[str, str], domain: str) -> httpx2.Response:
     # Cookies go on the client, not the request: httpx deprecated the per-request
     # form because its persistence rules were ambiguous.
     async with httpx2.AsyncClient(
-        timeout=timeout,
+        timeout=CHECK_TIMEOUT_SECONDS,
         headers={"User-Agent": USER_AGENT},
         cookies=cookies if domain == "v" else {"SESSION": cookies["SESSION"]},
     ) as client:
@@ -465,7 +443,6 @@ async def _ask_who_this_is(
             headers={
                 "Accept": "application/json, text/plain, */*",
                 "TOKEN": cookies["token"],
-                "User-Agent": USER_AGENT,
             },
             json={"jczy013id": gen_semester_codes()},
         )
@@ -498,24 +475,20 @@ def _describe(body: Mapping[str, Any], domain: str) -> str:
 @dataclass(slots=True)
 class LoginSession:
     paths: LoginPaths = field(default_factory=LoginPaths.create)
-    settings: LoginSettings | None = None
+    settings: LoginSettings = field(init=False)
     captcha_reader: CaptchaReader = field(default_factory=CaptchaReader)
     voice: Voice = field(default_factory=ConsoleVoice)
     """Where everything said goes. A caller with a screen of its own -- a
     console it prints to, a live dashboard -- hands over a voice for it."""
 
     def __post_init__(self) -> None:
-        self.paths.ensure()
-        if self.settings is None:
-            self.settings = load_settings(self.paths)
+        self.settings = load_settings(self.paths)
 
     async def interactive_login(
         self,
         domain: str = "jw",
         *,
         trace: bool = False,
-        username: str = "",
-        password: str = "",
         wait_for_human: bool = True,
         rejected: Mapping[str, str] | None = None,
     ) -> dict[str, str]:
@@ -560,8 +533,6 @@ class LoginSession:
             return await self._sign_in(
                 domain,
                 trace=trace,
-                username=username,
-                password=password,
                 wait_for_human=wait_for_human,
                 deadline=deadline,
             )
@@ -573,14 +544,10 @@ class LoginSession:
         domain: str,
         *,
         trace: bool,
-        username: str,
-        password: str,
         wait_for_human: bool,
         deadline: float | None = None,
     ) -> dict[str, str]:
-        assert self.settings is not None
-        username = username or self.settings.username
-        password = password or self.settings.password
+        username, password = self.settings.username, self.settings.password
         if not wait_for_human and not (username and password):
             raise MissingCredentialsError
         # Only one automatic attempt, since each has its own submission budget;
@@ -595,13 +562,7 @@ class LoginSession:
                 try:
                     async with limit:
                         return await self._sign_in_once(
-                            domain,
-                            trace=trace,
-                            headless=True,
-                            username=username,
-                            password=password,
-                            wait_for_human=False,
-                            automatic=True,
+                            domain, trace=trace, automatic=True
                         )
                 except TimeoutError:
                     if not limit.expired():
@@ -623,59 +584,51 @@ class LoginSession:
                     f"[yellow]自动登录没有成功（{escape(str(exc))}）。[/yellow]"
                     "正在打开浏览器窗口。"
                 )
-        return await self._sign_in_once(
-            domain,
-            trace=trace,
-            headless=False,
-            username=username,
-            password=password,
-            wait_for_human=wait_for_human,
-            automatic=False,
-        )
+        return await self._sign_in_once(domain, trace=trace, automatic=False)
 
     async def _sign_in_once(
-        self,
-        domain: str,
-        *,
-        trace: bool,
-        headless: bool,
-        username: str,
-        password: str,
-        wait_for_human: bool,
-        automatic: bool,
+        self, domain: str, *, trace: bool, automatic: bool
     ) -> dict[str, str]:
-        """One browser session: try the form, wait for a session, save it.
+        """One browser session: fill the form in, wait for a session, save it.
 
-        With *automatic* false the form is only filled in, never submitted.
+        *automatic*: headless, and the form is submitted here; otherwise a
+        window opens and the person submits it.
         """
-        assert self.settings is not None
-        browser = self.settings.browser
-        launch = _LaunchPlan(
-            browser, headless, self.paths.browser_profile_dir(domain, browser)
-        )
+        settings = self.settings
+        profile_dir = self.paths.browser_profile_dir(domain, settings.browser)
         async with async_playwright() as playwright:
             try:
                 async with self._browser(
-                    playwright, launch, trace=trace, domain=domain
+                    playwright,
+                    profile_dir,
+                    headless=automatic,
+                    trace=trace,
+                    domain=domain,
                 ) as context:
                     captured = _capture_cookies(context)
                     page = (
                         context.pages[0] if context.pages else await context.new_page()
                     )
                     await page.goto(_login_url(domain), wait_until="domcontentloaded")
-                    await _try_prefill(page, username, password)
-                    failure = (
-                        await _try_automatic_login(
+                    await _try_prefill(page, settings.username, settings.password)
+                    failure = None
+                    seconds = HUMAN_SIGN_IN_SECONDS
+                    if automatic:
+                        failure = await _try_automatic_login(
                             page,
-                            username=username,
-                            password=password,
+                            username=settings.username,
+                            password=settings.password,
                             reader=self.captcha_reader,
                             signed_in=lambda: _has_session(context, captured, domain),
                         )
-                        if automatic
-                        else _Failure("没有自动提交", submitted=False)
-                    )
-                    if failure is not None and wait_for_human:
+                        # Nothing went in, so nothing will settle: one look,
+                        # for a profile that was signed in already.
+                        seconds = (
+                            SETTLE_SECONDS
+                            if failure is None or failure.submitted
+                            else 0
+                        )
+                    else:
                         self.voice.say(
                             "[bold]请在浏览器窗口里完成统一身份认证。[/bold]\n"
                             "验证码、扫码或二次验证需要你来完成。"
@@ -683,21 +636,10 @@ class LoginSession:
                         )
                     try:
                         cookies = await self._await_session(
-                            context,
-                            captured,
-                            domain=domain,
-                            seconds=(
-                                HUMAN_SIGN_IN_SECONDS
-                                if wait_for_human
-                                # Nothing went in, so nothing will settle: one
-                                # look, for a profile that was signed in already.
-                                else SETTLE_SECONDS
-                                if failure is None or failure.submitted
-                                else 0
-                            ),
+                            context, captured, domain=domain, seconds=seconds
                         )
                     except TimeoutError:
-                        if wait_for_human or failure is None:
+                        if failure is None:
                             raise
                         # Nobody was asked to wait for anything: the reason
                         # is what went wrong with the form, not the clock.
@@ -712,7 +654,7 @@ class LoginSession:
                 # The network or the browser, not a bug: callers expect a
                 # sign-in that did not finish to be one of these.
                 msg = (
-                    missing_browser_hint(exc, launch.browser)
+                    missing_browser_hint(exc, settings.browser)
                     or f"登录页面打不开（{exc.message.splitlines()[0]}）"
                 )
                 raise RuntimeError(msg) from exc
@@ -722,13 +664,17 @@ class LoginSession:
     async def _browser(
         self,
         playwright: Playwright,
-        launch: _LaunchPlan,
+        profile_dir: Path,
         *,
+        headless: bool,
         trace: bool,
         domain: str,
     ) -> AsyncGenerator[BrowserContext]:
-        """A browser context that traces if asked and always closes."""
-        context = await _launch_persistent_context(playwright, launch)
+        """The chosen browser on its own profile; traces if asked, always closes."""
+        engine: BrowserType = getattr(playwright, self.settings.browser)
+        context = await engine.launch_persistent_context(
+            user_data_dir=str(profile_dir), headless=headless
+        )
         if trace:
             await context.tracing.start(screenshots=True, snapshots=True, sources=True)
         try:
@@ -780,7 +726,6 @@ class LoginSession:
     async def _save(
         self, context: BrowserContext, domain: str, cookies: dict[str, str]
     ) -> None:
-        self.paths.ensure()
         _write_private(
             self.paths.storage_state_path(domain), await context.storage_state()
         )
@@ -818,7 +763,7 @@ class LoginSession:
             if check.state is not SessionState.EXPIRED:
                 return saved
         return await self.interactive_login(
-            domain=normalize_domain(domain),
+            domain=domain,
             wait_for_human=wait_for_human,
             rejected=saved,
         )

@@ -3,7 +3,7 @@ from .settings import load_settings, write_settings
 
 
 def update_username_and_password(
-    username: str = "", password: str = "", *, paths: LoginPaths | None = None
+    username: str = "", password: str = "", *, paths: LoginPaths
 ) -> None:
     """Save either or both, in a config file only its owner can read."""
     settings = load_settings(paths)
@@ -12,13 +12,13 @@ def update_username_and_password(
     write_settings(settings, paths)
 
 
-def clear_credentials(paths: LoginPaths | None = None) -> None:
+def clear_credentials(paths: LoginPaths) -> None:
     settings = load_settings(paths)
     settings.username = settings.password = ""
     write_settings(settings, paths)
 
 
-def forget_password(rejected: str, paths: LoginPaths | None = None) -> bool:
+def forget_password(rejected: str, paths: LoginPaths) -> bool:
     """Drop the saved password if it is the one the page just rejected.
 
     Kept, it would be submitted again on every later sign-in, and enough
