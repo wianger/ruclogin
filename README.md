@@ -57,6 +57,7 @@ cookies = await session.ensure_session("v", wait_for_human=False)
 | `WrongPasswordError` | 页面说学号或密码错误；被拒的正是保存的密码时，它已被清除 | 没用，先 `ruclogin credentials` |
 | `AccountLockedError` | 页面说账号被锁定或冻结 | 没用，再提交只会延长锁定 |
 | `MissingCredentialsError` | 没有保存学号和密码，又没人可问 | 没用，先 `ruclogin credentials` |
+| `ValueError` | 配置文件里有写错或不认识的设置，报错里写明是哪一项、在哪个文件 | 没用，先改配置文件 |
 | 其他 `RuntimeError`、`TimeoutError` | 验证码没通过、网络、页面打不开、浏览器没装等 | 过一会儿可以再试 |
 
 前三个都是 `RuntimeError` 的子类，所以要区分时先捕获它们。

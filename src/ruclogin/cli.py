@@ -146,7 +146,10 @@ def sign_in(
 def credentials(
     username: Annotated[
         str | None,
-        typer.Option("--username", help="学号，不填会提示输入。"),
+        typer.Option(
+            "--username",
+            help="学号。不填时读环境变量 RUCLOGIN_USERNAME，再没有就在终端里问。",
+        ),
     ] = None,
     config_dir: Annotated[
         Path | None,
