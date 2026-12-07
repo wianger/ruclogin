@@ -19,7 +19,6 @@ from .auth import (
 )
 from .credentials import (
     clear_credentials,
-    get_username_and_password,
     update_username_and_password,
 )
 from .paths import LoginPaths
@@ -72,8 +71,8 @@ def _offer_to_store_credentials(paths: LoginPaths) -> None:
 
     Skippable: signing in by hand in the browser still works.
     """
-    username, password = get_username_and_password(paths)
-    if (username and password) or not _has_a_terminal():
+    settings = load_settings(paths)
+    if (settings.username and settings.password) or not _has_a_terminal():
         return
     console.print(
         "[bold]还没有保存学号和密码。[/bold]保存后可以自动登录（包括识别验证码），"

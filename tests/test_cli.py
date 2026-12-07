@@ -134,10 +134,6 @@ def test_credentials_can_be_set_from_the_environment(
     assert "hunter2" not in result.output
 
 
-def _no_credentials(_paths: LoginPaths) -> tuple[str, str]:
-    return ("", "")
-
-
 async def _no_browser(*_args: object, **_kwargs: object) -> None:
     """The browser half has no business in a test about a prompt."""
     return
@@ -159,7 +155,6 @@ def test_login_asks_for_credentials_when_there_are_none(
         stored.update(username=name, password=password)
 
     monkeypatch.setattr(cli_module, "update_username_and_password", remember)
-    monkeypatch.setattr(cli_module, "get_username_and_password", _no_credentials)
     monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
     monkeypatch.setattr(cli_module, "_login", _no_browser)
 
@@ -184,7 +179,6 @@ def test_login_takes_no_for_an_answer(
         called.append((name, password))
 
     monkeypatch.setattr(cli_module, "update_username_and_password", remember)
-    monkeypatch.setattr(cli_module, "get_username_and_password", _no_credentials)
     monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: True)
     monkeypatch.setattr(cli_module, "_login", _no_browser)
 
@@ -201,14 +195,13 @@ def test_a_wrong_password_is_asked_for_again(
 ) -> None:
     """With no --password, this is where a changed password goes in."""
     from ruclogin import LoginSession, WrongPasswordError
-    from ruclogin.credentials import get_username_and_password
 
     paths = LoginPaths.create(tmp_path)
     update_username_and_password("2021201212", "old", paths=paths)
     tries: list[str] = []
 
     async def sign_in(self: LoginSession, **_kwargs: object) -> dict[str, str]:
-        tries.append(get_username_and_password(self.paths)[1])
+        tries.append(load_settings(self.paths).password)
         if len(tries) == 1:
             raise WrongPasswordError
         return {"SESSION": "s", "token": "t"}

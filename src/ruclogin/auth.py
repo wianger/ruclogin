@@ -30,7 +30,7 @@ from .captcha import (
     classify_refusal,
     decode_image_source,
 )
-from .credentials import forget_password, get_username_and_password
+from .credentials import forget_password
 from .paths import LoginPaths, normalize_domain, write_atomically
 from .semesters import gen_semester_codes
 from .settings import BROWSERS, LoginSettings, load_settings
@@ -580,8 +580,7 @@ class LoginSession:
     ) -> dict[str, str]:
         assert self.settings is not None
         username = username or self.settings.username
-        if not password:
-            _, password = get_username_and_password(self.paths, self.settings)
+        password = password or self.settings.password
         if not wait_for_human and not (username and password):
             raise MissingCredentialsError
         # Only one automatic attempt, since each has its own submission budget;

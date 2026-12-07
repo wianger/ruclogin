@@ -1,13 +1,5 @@
 from .paths import LoginPaths
-from .settings import LoginSettings, load_settings, write_settings
-
-
-def get_username_and_password(
-    paths: LoginPaths | None = None,
-    settings: LoginSettings | None = None,
-) -> tuple[str, str]:
-    settings = settings or load_settings(paths)
-    return settings.username, settings.password
+from .settings import load_settings, write_settings
 
 
 def update_username_and_password(

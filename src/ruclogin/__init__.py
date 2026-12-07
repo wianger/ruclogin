@@ -9,7 +9,7 @@ from .auth import (
     WrongPasswordError,
     check_cookies_detailed,
 )
-from .credentials import get_username_and_password, update_username_and_password
+from .credentials import update_username_and_password
 from .settings import Browser
 from .voice import ConsoleVoice, Status, Voice
 
@@ -27,6 +27,5 @@ __all__ = [
     "Voice",
     "WrongPasswordError",
     "check_cookies_detailed",
-    "get_username_and_password",
     "update_username_and_password",
 ]
