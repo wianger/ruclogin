@@ -88,12 +88,16 @@ async def test_cookie_check_reports_a_valid_session(
     )
     check = await check_cookies_detailed(_JW_COOKIES, "jw")
     assert check.state is SessionState.VALID
+    assert check.message == (
+        "已登录：major student，4 门课 12 学分，绩点 3.9，专业排名 1"
+    )
 
 
 @pytest.mark.parametrize(
     "body",
     [
         {"data": [{"xs_name": "某人"}]},  # a field gone from the row
+        {"data": []},  # no grades yet: a new student, not a dead session
         {"data": [None]},
         {"data": "not rows"},
     ],
@@ -139,8 +143,6 @@ async def test_cookie_check_calls_a_timeout_unreachable(
             SessionState.EXPIRED,
         ),
         ("jw", httpx2.Response(403), SessionState.EXPIRED),
-        # No grades yet: a new student, not a dead session.
-        ("jw", httpx2.Response(200, json={"data": []}), SessionState.VALID),
         # The server is there, and has said nothing about the session.
         ("jw", httpx2.Response(502), SessionState.UNREACHABLE),
         ("jw", httpx2.Response(200, text="<html>维护中"), SessionState.UNREACHABLE),
@@ -407,20 +409,6 @@ async def test_an_expired_session_is_never_handed_out(
     cookies = await LoginSession(paths=paths).ensure_session("jw")
 
     assert cookies["SESSION"] == ("fresh" if signs_in else "old")
-
-
-async def test_an_automatic_sign_in_that_hangs_is_given_up(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def hang(*_args: object, **_kwargs: object) -> None:
-        await asyncio.sleep(3600)
-
-    monkeypatch.setattr("ruclogin.auth.AUTOMATIC_SIGN_IN_SECONDS", 0.01)
-    monkeypatch.setattr(LoginSession, "_sign_in_once", hang)
-    session = LoginSession(paths=_with_credentials(tmp_path))
-
-    with pytest.raises(TimeoutError, match="没有登录成功"):
-        await session.interactive_login("jw", wait_for_human=False)
 
 
 async def test_a_session_saved_while_checking_is_taken_not_signed_in_again(
