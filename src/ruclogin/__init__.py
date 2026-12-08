@@ -10,6 +10,7 @@ from .auth import (
     WrongPasswordError,
     check_cookies_detailed,
 )
+from .paths import LoginPaths
 from .settings import Browser
 from .voice import ConsoleVoice, Status, Voice
 
@@ -21,6 +22,7 @@ __all__ = [
     "ConsoleVoice",
     "CookieCheck",
     "Domain",
+    "LoginPaths",
     "LoginSession",
     "MissingCredentialsError",
     "SessionState",

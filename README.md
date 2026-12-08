@@ -40,14 +40,18 @@ ruclogin logout         # 删除登录状态、浏览器数据、跟踪记录和
 ## 作为库使用
 
 ```python
-from ruclogin import LoginSession
+from ruclogin import Domain, LoginPaths, LoginSession
 
 session = LoginSession()
 # 服务器还认可保存的登录状态就直接用，否则重新登录
-cookies = await session.ensure_session("jw")
+cookies = await session.ensure_session(Domain.JW)
 # 没人在电脑前时：失败直接抛出异常，不打开浏览器等人
-cookies = await session.ensure_session("v", wait_for_human=False)
+cookies = await session.ensure_session(Domain.V, wait_for_human=False)
+# 程序有自己的配置目录时，登录状态和学号密码存在它下面
+session = LoginSession(paths=LoginPaths.create(config_dir))
 ```
+
+系统名写 `"jw"`、`"v"` 也可以；不认识的名字会抛出 `ValueError`。
 
 失败时抛出的异常（都可以从 `ruclogin` 导入）：
 
