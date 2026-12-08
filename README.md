@@ -47,8 +47,9 @@ session = LoginSession()
 cookies = await session.ensure_session(Domain.JW)
 # 没人在电脑前时：失败直接抛出异常，不打开浏览器等人
 cookies = await session.ensure_session(Domain.V, wait_for_human=False)
-# 程序有自己的配置目录时，登录状态和学号密码存在它下面
-session = LoginSession(paths=LoginPaths.create(config_dir))
+# 程序有自己的配置目录时，给 ruclogin 单独一个子目录：
+# 它保存设置时会整份重写其中的 config.toml
+session = LoginSession(paths=LoginPaths.create(config_dir / "login"))
 ```
 
 系统名写 `"jw"`、`"v"` 也可以；不认识的名字会抛出 `ValueError`。
