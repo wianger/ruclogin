@@ -111,7 +111,7 @@ def login(
     ] = None,
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="使用单独的状态目录。"),
+        typer.Option("--config-dir", help="使用单独的配置和状态目录。"),
     ] = None,
 ) -> None:
     """登录并保存登录状态。"""
@@ -150,7 +150,7 @@ def credentials(
     ] = None,
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="使用单独的状态目录。"),
+        typer.Option("--config-dir", help="使用单独的配置和状态目录。"),
     ] = None,
 ) -> None:
     """保存自动登录用的学号和密码。
@@ -161,9 +161,17 @@ def credentials(
     name = username or os.environ.get(USERNAME_VARIABLE, "")
     password = os.environ.get(PASSWORD_VARIABLE, "")
     if not (name and password) and not _has_a_terminal():
+        missing = [
+            variable
+            for variable, value in (
+                (USERNAME_VARIABLE, name),
+                (PASSWORD_VARIABLE, password),
+            )
+            if not value
+        ]
         console.print(
             "[red]当前没有终端可以输入。[/red]请在终端里运行，或者设置环境变量 "
-            f"{USERNAME_VARIABLE} 和 {PASSWORD_VARIABLE}。\n"
+            f"{' 和 '.join(missing)}。\n"
             "[dim]建议在终端里输入：用其他方式传密码，容易留在命令历史或日志里。[/dim]"
         )
         raise typer.Exit(1)
@@ -185,7 +193,7 @@ def doctor(
     domain: DomainOption = Domain.JW,
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="使用单独的状态目录。"),
+        typer.Option("--config-dir", help="使用单独的配置和状态目录。"),
     ] = None,
 ) -> None:
     """检查保存的登录状态是否还有效。"""
@@ -209,14 +217,14 @@ def doctor(
 def logout_command(
     config_dir: Annotated[
         Path | None,
-        typer.Option("--config-dir", help="使用单独的状态目录。"),
+        typer.Option("--config-dir", help="使用单独的配置和状态目录。"),
     ] = None,
 ) -> None:
     """删除保存的登录状态、浏览器数据、跟踪记录和学号密码。"""
     paths = LoginPaths.create(config_dir)
     LoginSession(paths=paths).logout()
     clear_credentials(paths)
-    console.print("已删除登录状态、跟踪记录和学号密码。")
+    console.print("已删除登录状态、浏览器数据、跟踪记录和学号密码。")
 
 
 async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
@@ -241,7 +249,7 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
         console.print("[red]登录后服务器仍然说未登录，请重新登录。[/red]")
         raise typer.Exit(1)
     console.print(
-        check.message or "已保存登录状态，但检查接口没有返回可用的信息。",
+        check.message or "已保存登录状态，但连不上服务器，没能确认它有效。",
         markup=False,
     )
 
