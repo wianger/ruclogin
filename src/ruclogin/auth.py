@@ -7,7 +7,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequen
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
+from enum import Enum, StrEnum
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, cast
@@ -37,6 +37,25 @@ from .settings import Browser, LoginSettings, load_settings
 from .voice import ConsoleVoice, Voice
 
 LOGGER = logging.getLogger("ruclogin")
+
+
+class Domain(StrEnum):
+    """A system behind the unified sign-on: each has a session of its own."""
+
+    JW = "jw"
+    """教务系统."""
+    V = "v"
+    """微人大."""
+
+
+def _domain(value: str) -> Domain:
+    """*value* as a Domain, so a typo is refused rather than taken for `v`."""
+    try:
+        return Domain(value)
+    except ValueError:
+        msg = f"不认识的系统 {value!r}，只能是 jw 或 v"
+        raise ValueError(msg) from None
+
 
 V_LOGIN_URL = "https://v.ruc.edu.cn/auth/login"
 JW_LOGIN_URL = (
@@ -401,6 +420,7 @@ async def check_cookies_detailed(
     EXPIRED only when the server says so. Anything else that is not an answer --
     a timeout, a 502, a maintenance page -- is no verdict on the session.
     """
+    domain = _domain(domain)
     if not has_required_cookies(cookies, domain):
         return CookieCheck(SessionState.EXPIRED)
     try:
@@ -500,6 +520,7 @@ class LoginSession:
         and is taken instead. Without it, only a session saved after this call
         began counts, which misses one saved while the caller was checking.
         """
+        domain = _domain(domain)
         # Unattended, the wait for the lock and the sign-in share one budget:
         # callers plan around AUTOMATIC_SIGN_IN_SECONDS, not twice that.
         deadline = (
@@ -735,7 +756,7 @@ class LoginSession:
         """
         # Only read: writing back here, without the lock, could put this
         # session over a fresher one another tool has just saved.
-        cookies = load_cookie_cache(self.paths, domain)
+        cookies = load_cookie_cache(self.paths, _domain(domain))
         return cookies if has_required_cookies(cookies, domain) else None
 
     async def ensure_session(
@@ -760,7 +781,7 @@ class LoginSession:
         )
 
     def logout(self) -> None:
-        for domain in ["v", "jw"]:
+        for domain in Domain:
             for path in [
                 self.paths.cookie_cache_path(domain),
                 self.paths.storage_state_path(domain),

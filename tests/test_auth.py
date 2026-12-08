@@ -716,3 +716,12 @@ def test_semester_codes_reach_the_coming_academic_year() -> None:
     codes = gen_semester_codes().split(",")
     assert f"{year}-{year + 1}-1" in codes
     assert f"{year - 1}-{year}-1" in codes
+
+
+async def test_an_unknown_domain_is_refused_not_taken_for_v(tmp_path: Path) -> None:
+    """ "JW" is not 微人大: signing in there would save a session nobody asked for."""
+    session = LoginSession(paths=LoginPaths.create(tmp_path))
+    with pytest.raises(ValueError, match="只能是 jw 或 v"):
+        await session.ensure_session("JW")
+    with pytest.raises(ValueError, match="只能是 jw 或 v"):
+        await check_cookies_detailed({"SESSION": "s", "token": "t"}, "jx")

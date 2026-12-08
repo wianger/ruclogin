@@ -1,7 +1,6 @@
 import asyncio
 import os
 import sys
-from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -11,6 +10,7 @@ from rich.markup import escape
 from rich.text import Text
 
 from .auth import (
+    Domain,
     LoginSession,
     MissingCredentialsError,
     SessionState,
@@ -23,12 +23,6 @@ from .credentials import (
 )
 from .paths import LoginPaths
 from .settings import Browser, load_settings, write_settings
-
-
-class Domain(StrEnum):
-    JW = "jw"
-    V = "v"
-
 
 # A choice, so a typo is refused before anything is saved or asked for.
 DomainOption = Annotated[
