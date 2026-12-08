@@ -181,7 +181,7 @@ def test_a_forgotten_password_is_asked_for_alone(
 def test_a_wrong_password_is_asked_for_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no --password, this is where a changed password goes in."""
+    """A rejected password is asked for again here, and the new one saved."""
     paths = LoginPaths.create(tmp_path)
     update_username_and_password("2021201212", "old", paths=paths)
     tries: list[str] = []
