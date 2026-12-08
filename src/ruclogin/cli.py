@@ -8,7 +8,6 @@ from typing import Annotated
 import typer
 from rich.console import Console
 from rich.markup import escape
-from rich.table import Table
 from rich.text import Text
 
 from .auth import (
@@ -185,33 +184,6 @@ def credentials(
     console.print(
         "[dim]之后 `ruclogin login` 会先尝试自动登录，不成功再打开浏览器。[/dim]"
     )
-
-
-@app.command()
-def paths(
-    config_dir: Annotated[
-        Path | None,
-        typer.Option("--config-dir", help="使用单独的状态目录。"),
-    ] = None,
-) -> None:
-    """显示登录状态和配置文件的位置。"""
-    login_paths = LoginPaths.create(config_dir)
-    browser = load_settings(login_paths).browser
-    table = Table("项目", "路径")
-    for name, path in [
-        ("配置", login_paths.config_file),
-        ("状态", login_paths.state_dir),
-        ("日志", login_paths.log_dir),
-        ("jw cookies", login_paths.cookie_cache_path("jw")),
-        ("jw storage_state", login_paths.storage_state_path("jw")),
-        ("jw profile", login_paths.browser_profile_dir("jw", browser)),
-        ("v cookies", login_paths.cookie_cache_path("v")),
-        ("v storage_state", login_paths.storage_state_path("v")),
-        ("v profile", login_paths.browser_profile_dir("v", browser)),
-    ]:
-        # Text, not a string: a cell's string is read as markup.
-        table.add_row(name, Text(str(path)))
-    console.print(table)
 
 
 @app.command()

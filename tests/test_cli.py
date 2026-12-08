@@ -15,13 +15,6 @@ def _args(tmp_path: Path) -> list[str]:
     return ["--config-dir", str(tmp_path)]
 
 
-def test_paths_command_lists_every_file_it_owns(tmp_path: Path) -> None:
-    result = CliRunner().invoke(app, ["paths", *_args(tmp_path)])
-    assert result.exit_code == 0
-    for expected in ["jw cookies", "jw storage_state", "jw profile"]:
-        assert expected in result.output
-
-
 def test_doctor_without_a_session_exits_nonzero(tmp_path: Path) -> None:
     """It must say what to do, not open a browser to fix it by itself."""
     result = CliRunner().invoke(app, ["doctor", *_args(tmp_path)])
@@ -274,7 +267,7 @@ def test_an_error_is_printed_as_it_is(
         encoding="utf-8",
     )
     monkeypatch.setattr(cli_module.console, "width", 300)
-    monkeypatch.setattr("sys.argv", ["ruclogin", "paths", *_args(tmp_path)])
+    monkeypatch.setattr("sys.argv", ["ruclogin", "doctor", *_args(tmp_path)])
 
     with pytest.raises(SystemExit):
         cli_module.entry_point()

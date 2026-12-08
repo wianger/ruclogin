@@ -28,7 +28,6 @@ uv run playwright install chromium
 ruclogin login          # 登录；第一次会询问学号和密码
 ruclogin doctor         # 检查保存的登录状态是否有效
 ruclogin credentials    # 修改保存的学号和密码
-ruclogin paths          # 显示配置和状态文件的位置
 ruclogin logout         # 删除登录状态、浏览器数据、跟踪记录和学号密码
 ```
 
