@@ -196,7 +196,7 @@ class MissingCredentialsError(RuntimeError):
     """No username and password are saved, and nobody is there to ask."""
 
     def __init__(self) -> None:
-        super().__init__("没有保存学号和密码，请先运行 `ruclogin credentials`")
+        super().__init__("没有保存学号和密码，请先保存再登录")
 
 
 class WrongPasswordError(RuntimeError):
@@ -204,9 +204,7 @@ class WrongPasswordError(RuntimeError):
 
     def __init__(self, *, forgotten: bool = False) -> None:
         cleared = "，保存的密码已清除" if forgotten else ""
-        super().__init__(
-            f"学号或密码错误{cleared}。请运行 `ruclogin credentials` 保存新密码后再登录"
-        )
+        super().__init__(f"学号或密码错误{cleared}，请保存新密码后再登录")
         self.forgotten = forgotten
 
 
@@ -646,7 +644,7 @@ class LoginSession:
             except _BrowserClosedError:
                 msg = (
                     "登录完成前浏览器就被关掉了，没能保存登录状态。"
-                    "请重新运行 `ruclogin login`，登录后等浏览器自动关闭。"
+                    "请重新登录，登录后等浏览器自动关闭。"
                 )
                 raise RuntimeError(msg) from None
             except PlaywrightError as exc:

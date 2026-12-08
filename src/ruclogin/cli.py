@@ -12,6 +12,7 @@ from rich.text import Text
 
 from .auth import (
     LoginSession,
+    MissingCredentialsError,
     SessionState,
     WrongPasswordError,
     check_cookies_detailed,
@@ -244,9 +245,7 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
         )
     check = await check_cookies_detailed(cookies, domain)
     if check.state is SessionState.EXPIRED:
-        console.print(
-            "[red]登录后服务器仍然说未登录，请重新运行 `ruclogin login`。[/red]"
-        )
+        console.print("[red]登录后服务器仍然说未登录，请重新登录。[/red]")
         raise typer.Exit(1)
     console.print(
         check.message or "已保存登录状态，但检查接口没有返回可用的信息。",
@@ -270,6 +269,9 @@ def entry_point() -> None:
         app()
     except EXPECTED_FAILURES as exc:
         print_error(exc)
+        # The library says what to do, and each tool says with which command.
+        if isinstance(exc, (MissingCredentialsError, WrongPasswordError)):
+            console.print("请运行 `ruclogin credentials` 保存学号和密码。")
         # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
         # escapes with a traceback.
         raise SystemExit(1) from None

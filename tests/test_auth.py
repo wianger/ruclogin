@@ -479,7 +479,7 @@ async def test_with_nobody_there_and_no_credentials_it_says_so_at_once(
     tmp_path: Path,
 ) -> None:
     session = LoginSession(paths=LoginPaths.create(tmp_path))
-    with pytest.raises(MissingCredentialsError, match="ruclogin credentials"):
+    with pytest.raises(MissingCredentialsError, match="没有保存学号和密码"):
         await session.ensure_session("jw", wait_for_human=False)
 
 

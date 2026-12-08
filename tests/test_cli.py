@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from ruclogin import LoginSession, WrongPasswordError
+from ruclogin import LoginSession, MissingCredentialsError, WrongPasswordError
 from ruclogin import cli as cli_module
 from ruclogin.auth import CookieCheck, SessionState
 from ruclogin.cli import app
@@ -271,6 +271,28 @@ def test_an_error_is_printed_as_it_is(
     assert (
         "[type=string_type, input_value=1, input_type=int]" in capsys.readouterr().out
     )
+
+
+def test_a_missing_password_is_answered_with_this_tools_command(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The library says what is wrong; which command fixes it is the CLI's."""
+
+    async def nothing_saved(*_args: object, **_kwargs: object) -> dict[str, str]:
+        raise MissingCredentialsError
+
+    monkeypatch.setattr(LoginSession, "interactive_login", nothing_saved)
+    monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: False)
+    monkeypatch.setattr("sys.argv", ["ruclogin", "login", *_args(tmp_path)])
+
+    with pytest.raises(SystemExit):
+        cli_module.entry_point()
+
+    out = capsys.readouterr().out
+    assert "没有保存学号和密码" in out
+    assert "ruclogin credentials" in out
 
 
 def test_doctor_prints_what_the_server_says_as_it_is(
