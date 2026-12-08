@@ -12,7 +12,6 @@ from rich.text import Text
 from .auth import (
     Domain,
     LoginSession,
-    MissingCredentialsError,
     SessionState,
     WrongPasswordError,
     check_cookies_detailed,
@@ -203,7 +202,7 @@ def doctor(
         console.print("[red]未登录，请先运行 `ruclogin login`。[/red]")
         raise typer.Exit(1)
     # What the server says about the student, printed as it is.
-    console.print(result.message or "登录状态有效。", markup=False)
+    console.print(result.message, markup=False)
 
 
 @app.command("logout")
@@ -264,7 +263,7 @@ def entry_point() -> None:
     except EXPECTED_FAILURES as exc:
         print_error(exc)
         # The library says what to do, and each tool says with which command.
-        if isinstance(exc, (MissingCredentialsError, WrongPasswordError)):
+        if isinstance(exc, WrongPasswordError):
             console.print("请运行 `ruclogin credentials` 保存学号和密码。")
         # SystemExit, not typer.Exit: outside Click's runtime a typer.Exit
         # escapes with a traceback.
