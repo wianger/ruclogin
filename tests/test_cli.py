@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from ruclogin import LoginSession, WrongPasswordError
 from ruclogin import cli as cli_module
 from ruclogin.auth import CookieCheck, SessionState
 from ruclogin.cli import app
@@ -181,8 +182,6 @@ def test_a_wrong_password_is_asked_for_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With no --password, this is where a changed password goes in."""
-    from ruclogin import LoginSession, WrongPasswordError
-
     paths = LoginPaths.create(tmp_path)
     update_username_and_password("2021201212", "old", paths=paths)
     tries: list[str] = []
@@ -211,7 +210,6 @@ def test_a_session_the_server_refuses_is_not_a_sign_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Saved is not signed in: the server has the last word, as in `doctor`."""
-    from ruclogin import LoginSession
 
     async def sign_in(*_args: object, **_kwargs: object) -> dict[str, str]:
         return {"SESSION": "s", "token": "t"}
@@ -234,8 +232,6 @@ def test_an_empty_answer_after_a_wrong_password_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The rejected password must not be sent a second time."""
-    from ruclogin import LoginSession, WrongPasswordError
-
     update_username_and_password("2021201212", "old", paths=LoginPaths.create(tmp_path))
     tries: list[object] = []
 

@@ -338,42 +338,33 @@ async def test_a_closed_browser_is_its_own_kind_of_failure(tmp_path: Path) -> No
         )
 
 
-async def test_a_browser_never_downloaded_says_how_to_get_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Not "the login page will not open", which reads as the network."""
-
-    @asynccontextmanager
-    async def missing(*_args: object, **_kwargs: object) -> AsyncGenerator[None]:
-        raise PlaywrightError(
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        # Not "the login page will not open", which reads as the network.
+        (
             "BrowserType.launch_persistent_context: Executable doesn't exist at "
-            "/home/u/.cache/ms-playwright/chromium-1/chrome-linux/chrome"
-        )
-        yield
-
-    monkeypatch.setattr("ruclogin.auth.async_playwright", nullcontext)
-    monkeypatch.setattr(LoginSession, "_browser", missing)
-    session = LoginSession(paths=_with_credentials(tmp_path))
-
-    with pytest.raises(RuntimeError, match="playwright install chromium"):
-        await session.interactive_login("jw", wait_for_human=False)
-
-
-async def test_a_network_failure_is_a_sign_in_that_did_not_finish(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+            "/home/u/.cache/ms-playwright/chromium-1/chrome-linux/chrome",
+            "playwright install chromium",
+        ),
+        ("net::ERR_INTERNET_DISCONNECTED\nCall log: ...", "ERR_INTERNET_DISCONNECTED"),
+    ],
+)
+async def test_a_browser_that_will_not_start_is_a_failed_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: str, said: str
 ) -> None:
-    """Playwright's own error is turned into a failed sign-in, not let escape."""
+    """Playwright's own error is turned into one that says what to do."""
 
     @asynccontextmanager
-    async def offline(*_args: object, **_kwargs: object) -> AsyncGenerator[None]:
-        raise PlaywrightError("net::ERR_INTERNET_DISCONNECTED\nCall log: ...")
+    async def failing(*_args: object, **_kwargs: object) -> AsyncGenerator[None]:
+        raise PlaywrightError(error)
         yield
 
     monkeypatch.setattr("ruclogin.auth.async_playwright", nullcontext)
-    monkeypatch.setattr(LoginSession, "_browser", offline)
+    monkeypatch.setattr(LoginSession, "_browser", failing)
     session = LoginSession(paths=_with_credentials(tmp_path))
 
-    with pytest.raises(RuntimeError, match="ERR_INTERNET_DISCONNECTED"):
+    with pytest.raises(RuntimeError, match=said):
         await session.interactive_login("jw", wait_for_human=False)
 
 

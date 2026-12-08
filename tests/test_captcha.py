@@ -6,10 +6,13 @@ an account. So a misread is thrown away rather than sent, and a refusal that is
 not positively identified as the captcha's fault ends the attempt.
 """
 
+import asyncio
 import base64
+from typing import Any, cast
 
 import pytest
 
+from ruclogin.auth import MAX_REFRESHES, _read_a_code
 from ruclogin.captcha import (
     CaptchaReader,
     Recogniser,
@@ -55,11 +58,6 @@ def test_an_image_that_holds_no_data_reads_as_none(src: str) -> None:
 async def test_a_broken_captcha_image_is_unreadable_not_fatal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import asyncio
-    from typing import Any, cast
-
-    from ruclogin.auth import MAX_REFRESHES, _read_a_code
-
     real_sleep = asyncio.sleep
     monkeypatch.setattr(asyncio, "sleep", lambda _seconds: real_sleep(0))
 
