@@ -23,6 +23,15 @@ def test_an_unknown_login_key_is_an_error(tmp_path: Path) -> None:
     assert "browsers" in str(caught.value)
 
 
+def test_a_broken_config_file_names_itself(tmp_path: Path) -> None:
+    paths = LoginPaths.create(tmp_path)
+    paths.ensure()
+    paths.config_file.write_text("[login]\nbrowser = 'chrome\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="格式有误") as caught:
+        load_settings(paths)
+    assert str(paths.config_file) in str(caught.value)
+
+
 def test_only_what_differs_from_the_defaults_is_saved(tmp_path: Path) -> None:
     """A default written down outlives a change to it, and a removed setting
     left in the file is an error."""

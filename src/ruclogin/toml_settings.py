@@ -12,8 +12,12 @@ def read_table(path: Path, table: str) -> dict[str, Any]:
     """The named table of a TOML file; empty when there is none."""
     if not path.exists():
         return {}
-    with path.open("rb") as file:
-        section = tomllib.load(file).get(table, {})
+    try:
+        with path.open("rb") as file:
+            section = tomllib.load(file).get(table, {})
+    except tomllib.TOMLDecodeError as exc:
+        msg = f"{path} 格式有误：{exc}"
+        raise ValueError(msg) from None
     if not isinstance(section, dict):
         return {}
     return dict(cast(Mapping[str, Any], section))
