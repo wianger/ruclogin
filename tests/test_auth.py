@@ -18,6 +18,7 @@ from ruclogin import auth
 from ruclogin.auth import (
     MAX_SUBMISSIONS,
     AccountLockedError,
+    BrowserMissingError,
     CookieCheck,
     LoginSession,
     MissingCredentialsError,
@@ -519,16 +520,21 @@ async def test_two_tools_signing_in_at_once_sign_in_once(
 
 @pytest.mark.parametrize(
     ("refusal", "said"),
-    [(WrongPasswordError, "学号或密码错误"), (AccountLockedError, "锁定")],
+    [
+        (WrongPasswordError(), "学号或密码错误"),
+        (AccountLockedError(), "锁定"),
+        (BrowserMissingError("请先运行 `playwright install chromium`"), "install"),
+    ],
 )
 async def test_a_refused_sign_in_stops_at_once(
-    refusal: type[Exception], said: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    refusal: Exception, said: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No window to wait in: a wrong password would only be typed again, and
-    any submission while locked prolongs the lock."""
+    """No window to wait in: a wrong password would only be typed again, any
+    submission while locked prolongs the lock, and a missing browser cannot
+    open one."""
     session = _session_with_credentials(tmp_path)
-    attempts = _record_attempts(monkeypatch, [refusal()])
-    with pytest.raises(refusal, match=said):
+    attempts = _record_attempts(monkeypatch, [refusal])
+    with pytest.raises(type(refusal), match=said):
         await session.interactive_login("jw")
     assert len(attempts) == 1
 

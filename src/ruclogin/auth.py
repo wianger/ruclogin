@@ -331,6 +331,10 @@ def missing_browser_hint(error: PlaywrightError, browser: str) -> str | None:
     )
 
 
+class BrowserMissingError(RuntimeError):
+    """The chosen browser is not downloaded, so no window can open either."""
+
+
 class _BrowserClosedError(Exception):
     """The window went away under the poll."""
 
@@ -593,7 +597,7 @@ class LoginSession:
                     raise
                 self.settings.password = ""
                 raise WrongPasswordError(forgotten=True) from None
-            except AccountLockedError:
+            except AccountLockedError, BrowserMissingError:
                 raise
             except (TimeoutError, RuntimeError) as exc:
                 if deadline is not None:
@@ -669,12 +673,11 @@ class LoginSession:
                 )
                 raise RuntimeError(msg) from None
             except PlaywrightError as exc:
-                # The network or the browser, not a bug: callers expect a
-                # sign-in that did not finish to be one of these.
-                msg = (
-                    missing_browser_hint(exc, settings.browser)
-                    or f"登录页面打不开（{exc.message.splitlines()[0]}）"
-                )
+                if hint := missing_browser_hint(exc, settings.browser):
+                    raise BrowserMissingError(hint) from exc
+                # The network, not a bug: callers expect a sign-in that did
+                # not finish to be one of these.
+                msg = f"登录页面打不开（{exc.message.splitlines()[0]}）"
                 raise RuntimeError(msg) from exc
         return cookies
 
