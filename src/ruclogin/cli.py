@@ -271,9 +271,14 @@ async def _login(paths: LoginPaths, *, domain: str, trace: bool) -> None:
             domain=domain, trace=trace
         )
     check = await check_cookies_detailed(cookies, domain)
-    message = check.message
+    if check.state is SessionState.EXPIRED:
+        console.print(
+            "[red]登录后服务器仍然说未登录，请重新运行 `ruclogin login`。[/red]"
+        )
+        raise typer.Exit(1)
     console.print(
-        message or "已保存登录状态，但检查接口没有返回可用的信息。", markup=False
+        check.message or "已保存登录状态，但检查接口没有返回可用的信息。",
+        markup=False,
     )
 
 

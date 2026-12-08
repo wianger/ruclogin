@@ -214,6 +214,29 @@ def test_a_wrong_password_is_asked_for_again(
     assert "学号或密码错误" in result.output
 
 
+def test_a_session_the_server_refuses_is_not_a_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saved is not signed in: the server has the last word, as in `doctor`."""
+    from ruclogin import LoginSession
+
+    async def sign_in(*_args: object, **_kwargs: object) -> dict[str, str]:
+        return {"SESSION": "s", "token": "t"}
+
+    async def refused(*_args: object, **_kwargs: object) -> CookieCheck:
+        return CookieCheck(SessionState.EXPIRED)
+
+    monkeypatch.setattr(LoginSession, "interactive_login", sign_in)
+    monkeypatch.setattr(cli_module, "check_cookies_detailed", refused)
+    monkeypatch.setattr(cli_module, "_has_a_terminal", lambda: False)
+
+    result = CliRunner().invoke(app, ["login", *_args(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "仍然说未登录" in result.output
+    assert "已保存登录状态" not in result.output
+
+
 def test_an_empty_answer_after_a_wrong_password_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
