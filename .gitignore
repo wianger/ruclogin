@@ -13,13 +13,11 @@ build/
 dist/
 
 # Runtime state. Never commit these: a saved session grants full access to the
-# academic account, and a captured payload identifies the student.
+# academic account, and config.toml holds the password.
 local-state/
 state/
 logs/
 *.log
 config.toml
-courses.json
-headers.json
 # Playwright traces contain screenshots of a signed-in session.
 *.zip
