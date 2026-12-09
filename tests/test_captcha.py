@@ -150,7 +150,7 @@ def test_a_locked_account_is_not_a_wrong_password(text: str) -> None:
 def test_an_unrecognised_complaint_counts_as_fatal(text: str) -> None:
     """Guessing "probably the captcha" when the page said something else is
     exactly how an account ends up locked, so unknown means stop."""
-    assert classify_refusal(text) is not Refusal.CAPTCHA
+    assert classify_refusal(text) is Refusal.UNKNOWN
 
 
 def test_a_reader_that_cannot_load_says_why() -> None:
