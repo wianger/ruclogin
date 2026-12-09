@@ -89,6 +89,7 @@ def test_credentials_says_why_it_cannot_ask_without_a_terminal(
     result = CliRunner().invoke(
         app, ["credentials", "--username", "2021201212", *_args(tmp_path)], input=""
     )
+    assert result.exit_code == 1
     assert "RUCLOGIN_PASSWORD" in result.output
     assert "RUCLOGIN_USERNAME" not in result.output
 
